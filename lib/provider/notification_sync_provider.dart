@@ -1,3 +1,4 @@
+import 'package:flutter_ad_ecommerce/provider/user_consent_provider.dart';
 import 'package:flutter_ad_ecommerce/utils/app_failure.dart';
 import 'dart:async';
 
@@ -20,6 +21,7 @@ final notificationSyncProvider =
         ref.read(chatTokenRefreshProvider),
         now: ref.read(notificationCacheClockProvider),
         useSnapshots: !kDebugMode,
+        onConsentRequired: () => ref.read(userConsentProvider).requireConsent(),
       );
     });
 
@@ -81,12 +83,14 @@ class NotificationSyncController extends ChangeNotifier {
     Future<bool> Function() refreshToken, {
     DateTime Function()? now,
     this.useSnapshots = true,
+    void Function()? onConsentRequired,
   }) : _now = now ?? DateTime.now {
     stream = UserSseService(
       dio: dio,
       path: '/api/notification/events',
       cursorInvalidCode: 'NOTIFICATION_STREAM_CURSOR_INVALID',
       refreshToken: refreshToken,
+      onConsentRequired: onConsentRequired,
       onReady: _ready,
       onEvent: applyEvent,
       onReset: _reset,

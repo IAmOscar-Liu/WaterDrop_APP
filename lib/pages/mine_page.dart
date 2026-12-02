@@ -19,7 +19,6 @@ import 'package:flutter_ad_ecommerce/utils/formatter.dart';
 import 'package:flutter_ad_ecommerce/utils/number_formatter_extension.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class MinePage extends ConsumerStatefulWidget {
   const MinePage({super.key});
@@ -453,12 +452,7 @@ class _MinePageState extends ConsumerState<MinePage> {
             Center(
               child: TextButton(
                 onPressed: () {
-                  launchUrl(
-                    Uri.parse(
-                      "${AppConstants.apiBaseUrl}api/file/user-consent",
-                    ),
-                    mode: LaunchMode.inAppBrowserView,
-                  );
+                  context.push(Routes.userConsentPage);
                 },
                 child: Text(
                   "用戶同意書",

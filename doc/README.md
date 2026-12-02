@@ -5,6 +5,8 @@ Source file paths and commands in these documents are relative to the project ro
 
 ## API Contracts and Backend Handoffs
 
+- [Versioned user consent: implemented Flutter flow and rollout](FLUTTER_USER_CONSENT_API_CHANGES.md)
+
 - [Buyer refunds: eligibility, deadlines and retry contract](FLUTTER_REFUND_STRATEGY_API_CHANGES.md)
 
 - [App icon badge: confirmed backend contract](FLUTTER_APP_BADGE_API_CHANGES.md)
@@ -26,3 +28,5 @@ Source file paths and commands in these documents are relative to the project ro
 - [User-scoped chatroom SSE: backend API proposal and Flutter migration plan](FLUTTER_CHATROOM_SSE_API_PLAN.md)
 - [Product variants and API enum migration plan](plan.md)
 - [Order history date filter: original API proposal](FLUTTER_ORDER_DATE_FILTER_API_PLAN.md)
+
+- [Chatroom replies and original-message navigation](FLUTTER_CHATROOM_REPLY_CHANGES.md)

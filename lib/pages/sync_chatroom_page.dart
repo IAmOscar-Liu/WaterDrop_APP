@@ -1,3 +1,4 @@
+import 'package:flutter_ad_ecommerce/features/chatroom/widget/chat_reply_history_view.dart';
 import 'package:flutter_ad_ecommerce/shared/widgets/page_status.dart';
 import 'package:flutter_ad_ecommerce/utils/app_failure.dart';
 import 'package:flutter_ad_ecommerce/shared/widgets/pagination_footer.dart';
@@ -35,12 +36,17 @@ class _SyncChatroomPageState extends ConsumerState<SyncChatroomPage>
   bool _newMessages = false;
   String? _latestId;
   bool _adjusting = false;
+  ChatReply? _replyTo;
+  String? _contextTarget, _highlight;
+  Timer? _highlightTimer;
+  late int _sessionVersion;
   ModalRoute<dynamic>? _route;
 
   @override
   void initState() {
     super.initState();
     _sync = ref.read(chatSyncProvider);
+    _sessionVersion = _sync.sessionVersion;
     _system = ref.read(systemNotifierProvider.notifier);
     _sync.addListener(_preserveAnchor);
     _scroll.addListener(_fetchOlder);
@@ -132,7 +138,7 @@ class _SyncChatroomPageState extends ConsumerState<SyncChatroomPage>
     _visible = value;
     final id = _room?.id;
     if (id == null) return;
-    if (value) {
+    if (value && _contextTarget == null) {
       _sync.setVisibleRoom(id, owner: this);
       _system.setCurrentChatRoomId(id);
     } else if (identical(_sync.visibleOwner, this)) {
@@ -142,7 +148,12 @@ class _SyncChatroomPageState extends ConsumerState<SyncChatroomPage>
   }
 
   void _fetchOlder() {
-    if (!_scroll.hasClients || !_visible || _room == null) return;
+    if (!_scroll.hasClients ||
+        !_visible ||
+        _room == null ||
+        _contextTarget != null) {
+      return;
+    }
     final history = _sync.histories[_room!.id];
     if (history == null ||
         !history.loaded ||
@@ -157,7 +168,16 @@ class _SyncChatroomPageState extends ConsumerState<SyncChatroomPage>
   }
 
   void _preserveAnchor() {
-    if (!mounted || !_scroll.hasClients || _adjusting) return;
+    if (!mounted) return;
+    if (_sessionVersion != _sync.sessionVersion) {
+      _sessionVersion = _sync.sessionVersion;
+      setState(() {
+        _replyTo = null;
+        _contextTarget = null;
+      });
+      return;
+    }
+    if (_contextTarget != null || !_scroll.hasClients || _adjusting) return;
     final nearLatest = _scroll.offset < 60;
     final messages = _sync.histories[_room?.id]?.sorted ?? [];
     final latest = messages.isEmpty ? null : messages.first.id;
@@ -205,6 +225,42 @@ class _SyncChatroomPageState extends ConsumerState<SyncChatroomPage>
     });
   }
 
+  void _selectReply(ChatMessage message) {
+    setState(() => _replyTo = ChatReply.fromMessage(message));
+  }
+
+  void _jumpToQuote(String id) {
+    final target = _messageKeys[id]?.currentContext;
+    if (target != null) {
+      unawaited(
+        Scrollable.ensureVisible(
+          target,
+          duration: const Duration(milliseconds: 250),
+          alignment: 0.35,
+        ),
+      );
+      setState(() => _highlight = id);
+      _highlightTimer?.cancel();
+      _highlightTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _highlight = null);
+      });
+    } else {
+      setState(() => _contextTarget = id);
+      _setVisible(_visible);
+    }
+  }
+
+  void _returnToLatest() {
+    setState(() {
+      _contextTarget = null;
+      _newMessages = false;
+    });
+    _setVisible(_visible);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+    });
+  }
+
   @override
   void dispose() {
     chatRouteObserver.unsubscribe(this);
@@ -224,6 +280,7 @@ class _SyncChatroomPageState extends ConsumerState<SyncChatroomPage>
         });
       }
     }
+    _highlightTimer?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -232,6 +289,7 @@ class _SyncChatroomPageState extends ConsumerState<SyncChatroomPage>
   Widget build(BuildContext context) {
     final sync = ref.watch(chatSyncProvider);
     final room = _room;
+    final contextSession = _sessionVersion;
     _messageKeys.removeWhere(
       (id, key) =>
           !(sync.histories[room?.id]?.messages.containsKey(id) ?? false),
@@ -280,74 +338,100 @@ class _SyncChatroomPageState extends ConsumerState<SyncChatroomPage>
               child: Text('連線中斷，正在重新連線……'),
             ),
           Expanded(
-            child: ListView.builder(
-              controller: _scroll,
-              reverse: true,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              itemCount: keys.length + 1,
-              findChildIndexCallback: (key) {
-                final i = keys.indexOf((key as ValueKey<String>).value);
-                return i < 0 ? null : i;
-              },
-              itemBuilder: (context, index) {
-                if (index == keys.length) {
-                  return PaginationFooter(
-                    loading: history.loadingOlder,
-                    hasError: history.olderError != null,
-                    label: '載入較舊訊息',
-                    onLoadMore: history.hasMore || history.olderError != null
-                        ? () => sync.loadHistory(room.id, older: true)
-                        : null,
-                  );
-                }
-                if (index < pending.length) {
-                  final draft = pending[index];
-                  return Column(
-                    key: ValueKey(keys[index]),
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      ChatMessageWidget(
-                        deliveryStatus: draft.error == null ? '發送中' : '傳送失敗',
-                        message: ChatMessage(
-                          id: 'pending',
-                          chatRoomId: room.id,
-                          senderType: ChatMessageSenderType.user,
-                          content: draft.content.isEmpty
-                              ? '${draft.files.length} 個附件'
-                              : draft.content,
-                          isRead: false,
-                          createdAt: draft.createdAt,
-                        ),
-                      ),
-                      if (draft.error != null)
-                        TextButton(
-                          onPressed: draft.sending || !draft.retryable
-                              ? null
-                              : () => sync.retrySend(room.id, draft),
-                          child: Text(
-                            draft.retryable
-                                ? '${draft.error}（重試）'
-                                : draft.error!,
+            child: _contextTarget != null
+                ? ChatReplyHistoryView(
+                    dio: ref.read(dioProvider),
+                    roomId: room.id,
+                    targetId: _contextTarget!,
+                    isCurrent: () =>
+                        !_sync.isDisposed &&
+                        _sync.sessionVersion == contextSession &&
+                        _sync.histories[room.id]?.removed != true,
+                    onClose: _returnToLatest,
+                    onReply: _selectReply,
+                  )
+                : ListView.builder(
+                    controller: _scroll,
+                    reverse: true,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    itemCount: keys.length + 1,
+                    findChildIndexCallback: (key) {
+                      final i = keys.indexOf((key as ValueKey<String>).value);
+                      return i < 0 ? null : i;
+                    },
+                    itemBuilder: (context, index) {
+                      if (index == keys.length) {
+                        return PaginationFooter(
+                          loading: history.loadingOlder,
+                          hasError: history.olderError != null,
+                          label: '載入較舊訊息',
+                          onLoadMore:
+                              history.hasMore || history.olderError != null
+                              ? () => sync.loadHistory(room.id, older: true)
+                              : null,
+                        );
+                      }
+                      if (index < pending.length) {
+                        final draft = pending[index];
+                        return Column(
+                          key: ValueKey(keys[index]),
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            ChatMessageWidget(
+                              deliveryStatus: draft.error == null
+                                  ? '發送中'
+                                  : '傳送失敗',
+                              message: ChatMessage(
+                                id: 'pending',
+                                replyToMessageId: draft.replyTo?.id,
+                                replyTo: draft.replyTo,
+                                chatRoomId: room.id,
+                                senderType: ChatMessageSenderType.user,
+                                content: draft.content.isEmpty
+                                    ? '${draft.files.length} 個附件'
+                                    : draft.content,
+                                isRead: false,
+                                createdAt: draft.createdAt,
+                              ),
+                            ),
+                            if (draft.error != null)
+                              TextButton(
+                                onPressed: draft.sending || !draft.retryable
+                                    ? null
+                                    : () => sync.retrySend(room.id, draft),
+                                child: Text(
+                                  draft.retryable
+                                      ? '${draft.error}（重試）'
+                                      : draft.error!,
+                                ),
+                              ),
+                          ],
+                        );
+                      }
+                      final message = messages[index - pending.length];
+                      return Align(
+                        key: ValueKey(keys[index]),
+                        alignment:
+                            message.senderType == ChatMessageSenderType.user
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: SizedBox(
+                          key: _messageKeys.putIfAbsent(
+                            message.id,
+                            GlobalKey.new,
+                          ),
+                          child: ChatMessageWidget(
+                            message: message,
+                            onReply: _selectReply,
+                            onQuoteTap: _jumpToQuote,
+                            highlighted: message.id == _highlight,
                           ),
                         ),
-                    ],
-                  );
-                }
-                final message = messages[index - pending.length];
-                return Align(
-                  key: ValueKey(keys[index]),
-                  alignment: message.senderType == ChatMessageSenderType.user
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
-                  child: SizedBox(
-                    key: _messageKeys.putIfAbsent(message.id, GlobalKey.new),
-                    child: ChatMessageWidget(message: message),
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
-          if (_newMessages)
+          if (_newMessages && _contextTarget == null)
             TextButton(
               onPressed: () {
                 _scroll.jumpTo(0);
@@ -358,9 +442,15 @@ class _SyncChatroomPageState extends ConsumerState<SyncChatroomPage>
               child: const Text('有新訊息，回到最新'),
             ),
           ChatInputWidget(
+            key: const ValueKey('chat-composer'),
+            replyTo: _replyTo,
+            onCancelReply: () => setState(() => _replyTo = null),
             disabled: false,
             onSubmit: (content, files) {
-              unawaited(sync.send(room.id, content, files));
+              final reply = _replyTo;
+              setState(() => _replyTo = null);
+              unawaited(sync.send(room.id, content, files, replyTo: reply));
+              if (_contextTarget != null) _returnToLatest();
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
               });

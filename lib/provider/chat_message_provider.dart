@@ -79,7 +79,10 @@ class ChatMessageNotifier extends _$ChatMessageNotifier {
     }
   }
 
-  Future<void> loadLatestMessages({required String chatRoomId}) async {
+  Future<void> loadLatestMessages({
+    required String chatRoomId,
+    bool Function()? canMarkRead,
+  }) async {
     if (!state.isDone || state.data!.chatMessages.isEmpty) return;
     try {
       final latestMessageAt = state.data!.chatMessages[0].createdAt;
@@ -115,9 +118,10 @@ class ChatMessageNotifier extends _$ChatMessageNotifier {
       ];
 
       // if we get any messages sent from the other side, mark message as read
-      if (latestChatMessages.any(
-        (msg) => msg.senderType != ChatMessageSenderType.user,
-      )) {
+      if ((canMarkRead?.call() ?? true) &&
+          latestChatMessages.any(
+            (msg) => msg.senderType != ChatMessageSenderType.user,
+          )) {
         markMessageAsRead(chatRoomId: chatRoomId);
 
         // Also, mark user's message as read
@@ -144,6 +148,7 @@ class ChatMessageNotifier extends _$ChatMessageNotifier {
     required String chatRoomId,
     required ChatMessageSenderType senderType,
     required String content,
+    ChatReply? replyTo,
     required List<XFile> files,
     Function()? onCompleted,
   }) async {
@@ -152,7 +157,10 @@ class ChatMessageNotifier extends _$ChatMessageNotifier {
     try {
       state.data!.chatMessages.insert(
         0,
-        ChatMessage.pending(content: content.isNotEmpty ? content : "上傳附件中..."),
+        ChatMessage.pending(
+          content: content.isNotEmpty ? content : "上傳附件中...",
+          replyTo: replyTo,
+        ),
       );
       state = CustomAsyncValue.processing(state.data!);
 
@@ -169,6 +177,7 @@ class ChatMessageNotifier extends _$ChatMessageNotifier {
               "content": content.isNotEmpty ? content : null,
               "senderType": senderType.wireValue,
               "attachments": attachments,
+              if (replyTo != null) "replyToMessageId": replyTo.id,
             },
           );
       if (response.data['success'] != true) {

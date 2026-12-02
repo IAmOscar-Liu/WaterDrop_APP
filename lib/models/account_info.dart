@@ -1,3 +1,4 @@
+import 'package:flutter_ad_ecommerce/models/user_consent.dart';
 import 'dart:convert';
 
 import 'package:flutter_ad_ecommerce/models/api_enums.dart';
@@ -23,7 +24,7 @@ class AccountInfo {
   final String? phone;
   final String? address;
   final String? timezone;
-  final DateTime? termsAcceptedAt;
+  final ConsentStatus? consent;
   final String? bankCode;
   final String? bankName;
   final String? bankAccount;
@@ -47,7 +48,7 @@ class AccountInfo {
     this.phone,
     this.address,
     this.timezone,
-    this.termsAcceptedAt,
+    this.consent,
     this.bankCode,
     this.bankName,
     this.bankAccount,
@@ -76,7 +77,7 @@ class AccountInfo {
     String? phone,
     String? address,
     String? timezone,
-    DateTime? termsAcceptedAt,
+    ConsentStatus? consent,
     String? bankCode,
     String? bankName,
     String? bankAccount,
@@ -99,7 +100,7 @@ class AccountInfo {
       phone: phone ?? this.phone,
       address: address ?? this.address,
       timezone: timezone ?? this.timezone,
-      termsAcceptedAt: termsAcceptedAt ?? this.termsAcceptedAt,
+      consent: consent ?? this.consent,
       bankCode: bankCode ?? this.bankCode,
       bankName: bankName ?? this.bankName,
       bankAccount: bankAccount ?? this.bankAccount,
@@ -143,7 +144,11 @@ class AccountInfo {
       phone: ParseUtils.parseString(map['phone']),
       address: ParseUtils.parseString(map['address']),
       timezone: ParseUtils.parseString(map['timezone']),
-      termsAcceptedAt: ParseUtils.parseDateTime(map['termsAcceptedAt']),
+      consent: map['consent'] is Map
+          ? ConsentStatus.fromMap(
+              Map<String, dynamic>.from(map['consent'] as Map),
+            )
+          : null,
       bankCode: ParseUtils.parseString(map['bankCode']),
       bankName: ParseUtils.parseString(map['bankName']),
       bankAccount: ParseUtils.parseString(map['bankAccount']),

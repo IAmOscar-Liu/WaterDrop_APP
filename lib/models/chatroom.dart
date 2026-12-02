@@ -148,6 +148,72 @@ class Chatroom {
   }
 }
 
+class ChatReply {
+  const ChatReply({
+    required this.id,
+    this.senderType,
+    this.contentPreview = '',
+    this.attachmentCount = 0,
+    this.attachmentKind,
+    this.available = true,
+  });
+  final String id;
+  final ChatMessageSenderType? senderType;
+  final String contentPreview;
+  final int attachmentCount;
+  final String? attachmentKind;
+  final bool available;
+  String get senderLabel => senderType == ChatMessageSenderType.user
+      ? '你'
+      : senderType == ChatMessageSenderType.seller
+      ? '賣家'
+      : '客服';
+  String get preview => !available
+      ? '原訊息無法顯示'
+      : contentPreview.isNotEmpty
+      ? contentPreview
+      : attachmentKind == 'image'
+      ? '圖片'
+      : attachmentKind == 'video'
+      ? '影片'
+      : '附件';
+  factory ChatReply.fromMap(Map<String, dynamic> map) => ChatReply(
+    id: map['id'] as String? ?? '',
+    senderType: map['senderType'] == null
+        ? null
+        : ChatMessageSenderType.fromWire(map['senderType']),
+    contentPreview: map['contentPreview'] as String? ?? '',
+    attachmentCount: ParseUtils.parseInt(map['attachmentCount']) ?? 0,
+    attachmentKind: map['attachmentKind'] as String?,
+    available: map['available'] == true,
+  );
+  factory ChatReply.fromMessage(ChatMessage message) {
+    final attachments = message.attachments ?? [];
+    final mime = attachments.isEmpty ? '' : attachments.first.mimeType ?? '';
+    return ChatReply(
+      id: message.id,
+      senderType: message.senderType,
+      contentPreview: String.fromCharCodes(message.content.runes.take(200)),
+      attachmentCount: attachments.length,
+      attachmentKind: attachments.isEmpty
+          ? null
+          : mime.startsWith('image/')
+          ? 'image'
+          : mime.startsWith('video/')
+          ? 'video'
+          : 'file',
+    );
+  }
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'senderType': senderType?.wireValue,
+    'contentPreview': contentPreview,
+    'attachmentCount': attachmentCount,
+    'attachmentKind': attachmentKind,
+    'available': available,
+  };
+}
+
 class ChatMessage {
   final String? clientMessageId;
   final int version;
@@ -155,12 +221,18 @@ class ChatMessage {
   final String chatRoomId;
   final ChatMessageSenderType senderType;
   final String content;
+  final String? replyToMessageId;
+  final ChatReply? replyTo;
+  final bool supportsReplies;
   final List<ChatMessageAttachment>? attachments;
   final bool isRead;
   final DateTime createdAt;
 
   ChatMessage({
     this.clientMessageId,
+    this.replyToMessageId,
+    this.replyTo,
+    this.supportsReplies = true,
     this.version = 0,
     required this.id,
     required this.chatRoomId,
@@ -188,6 +260,9 @@ class ChatMessage {
       chatRoomId: chatRoomId ?? this.chatRoomId,
       senderType: senderType ?? this.senderType,
       content: content ?? this.content,
+      replyToMessageId: replyToMessageId,
+      replyTo: replyTo,
+      supportsReplies: supportsReplies,
       attachments: attachments ?? this.attachments,
       isRead: isRead ?? this.isRead,
       createdAt: createdAt ?? this.createdAt,
@@ -200,14 +275,18 @@ class ChatMessage {
       'chatRoomId': chatRoomId,
       'senderType': senderType.wireValue,
       'content': content,
+      if (supportsReplies) 'replyToMessageId': replyToMessageId,
+      if (supportsReplies) 'replyTo': replyTo?.toMap(),
       'isRead': isRead,
       'createdAt': createdAt.millisecondsSinceEpoch,
     };
   }
 
-  factory ChatMessage.pending({required String content}) {
+  factory ChatMessage.pending({required String content, ChatReply? replyTo}) {
     return ChatMessage(
       id: "pending",
+      replyToMessageId: replyTo?.id,
+      replyTo: replyTo,
       chatRoomId: "",
       senderType: ChatMessageSenderType.user,
       content: content,
@@ -226,6 +305,11 @@ class ChatMessage {
         ParseUtils.parseString(map['senderType']),
       ),
       content: ParseUtils.parseString(map['content']) ?? "",
+      replyToMessageId: map['replyToMessageId'] as String?,
+      supportsReplies: map.containsKey('replyToMessageId'),
+      replyTo: map['replyTo'] is Map
+          ? ChatReply.fromMap(Map<String, dynamic>.from(map['replyTo']))
+          : null,
       attachments: map["attachments"] is List
           ? List.generate(
               map["attachments"].length,

@@ -10,7 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_ad_ecommerce/provider/app_badge_provider.dart';
 import 'package:flutter_ad_ecommerce/constants/colors.dart';
 import 'package:flutter_ad_ecommerce/models/treasure_box.dart';
-import 'package:flutter_ad_ecommerce/provider/account_provider.dart';
 import 'package:flutter_ad_ecommerce/provider/advertisement_provider.dart';
 import 'package:flutter_ad_ecommerce/provider/message_stats_provider.dart';
 import 'package:flutter_ad_ecommerce/provider/system_provider.dart';
@@ -41,7 +40,6 @@ class _HomePageState extends ConsumerState<HomePage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
-    _handleInitHomePage();
     _loadTreasureBoxes();
     _scheduleDailyRefresh();
 
@@ -86,19 +84,6 @@ class _HomePageState extends ConsumerState<HomePage>
       if (!mounted) return;
       _loadTreasureBoxes(keepPreviousData: false);
       _scheduleDailyRefresh();
-    });
-  }
-
-  void _handleInitHomePage() {
-    Future.delayed(Duration.zero, () {
-      DateTime? termsAcceptedAt = ref
-          .read(accountNotifierProvider)
-          .termsAcceptedAt;
-
-      log("handle terms accepted, value $termsAcceptedAt");
-      if (termsAcceptedAt == null) {
-        context.push(Routes.userConsentPage);
-      }
     });
   }
 

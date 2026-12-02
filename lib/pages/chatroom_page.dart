@@ -1,3 +1,6 @@
+import 'package:flutter_ad_ecommerce/provider/account_provider.dart';
+import 'package:flutter_ad_ecommerce/features/chatroom/widget/chat_reply_history_view.dart';
+import 'package:flutter_ad_ecommerce/provider/dio_provider.dart';
 import 'dart:async';
 import 'package:flutter_ad_ecommerce/constants/app_constants.dart';
 import 'package:flutter_ad_ecommerce/pages/sync_chatroom_page.dart';
@@ -37,12 +40,16 @@ class LegacyChatroomPage extends ConsumerStatefulWidget {
 class _ChatroomPageState extends ConsumerState<LegacyChatroomPage> {
   String? _errorMsg;
   Chatroom? _chatroom;
+  ChatReply? _replyTo;
+  String? _contextTarget;
+  String? _ownerId;
 
   Timer? _periodicMessagePoolingTimer;
 
   @override
   void initState() {
     super.initState();
+    _ownerId = ref.read(accountNotifierProvider).id;
 
     if (widget.extra["chatRoom"] != null) {
       Future.delayed(Duration.zero, () async {
@@ -131,6 +138,7 @@ class _ChatroomPageState extends ConsumerState<LegacyChatroomPage> {
 
   void _markMessageAsRead({required String chatRoomId}) {
     Future.delayed(Duration.zero, () async {
+      if (!mounted || _contextTarget != null) return;
       ref
           .read(chatMessageNotifierProvider.notifier)
           .markMessageAsRead(chatRoomId: chatRoomId);
@@ -146,9 +154,26 @@ class _ChatroomPageState extends ConsumerState<LegacyChatroomPage> {
       ) {
         ref
             .read(chatMessageNotifierProvider.notifier)
-            .loadLatestMessages(chatRoomId: chatRoomId);
+            .loadLatestMessages(
+              chatRoomId: chatRoomId,
+              canMarkRead: () => mounted && _contextTarget == null,
+            );
       });
     });
+  }
+
+  void _openQuote(String id) {
+    setState(() => _contextTarget = id);
+    ref.read(systemNotifierProvider.notifier).setCurrentChatRoomId(null);
+  }
+
+  void _returnToLatest() {
+    setState(() => _contextTarget = null);
+    final id = _chatroom?.id;
+    if (id != null) {
+      ref.read(systemNotifierProvider.notifier).setCurrentChatRoomId(id);
+      _markMessageAsRead(chatRoomId: id);
+    }
   }
 
   String get _appBarTitle {
@@ -195,6 +220,14 @@ class _ChatroomPageState extends ConsumerState<LegacyChatroomPage> {
   @override
   Widget build(BuildContext context) {
     final chatMessageProvider = ref.watch(chatMessageNotifierProvider);
+    final owner = ref.watch(
+      accountNotifierProvider.select((account) => account.id),
+    );
+    if (_ownerId != owner) {
+      _ownerId = owner;
+      _replyTo = null;
+      _contextTarget = null;
+    }
 
     if (_errorMsg != null || chatMessageProvider.hasError) {
       return _buildLayout(
@@ -224,26 +257,55 @@ class _ChatroomPageState extends ConsumerState<LegacyChatroomPage> {
         child: Column(
           children: [
             Expanded(
-              child: ListView.builder(
-                padding: EdgeInsets.only(top: 16),
-                reverse: true,
-                itemCount: chatMessages.length,
-                itemBuilder: (context, index) {
-                  final message = chatMessages[index];
-                  return Align(
-                    alignment: message.senderType != ChatMessageSenderType.user
-                        ? Alignment.centerLeft
-                        : Alignment.centerRight,
-                    child: ChatMessageWidget(message: message),
-                  );
-                },
-              ),
+              child: _contextTarget != null
+                  ? ChatReplyHistoryView(
+                      dio: ref.read(dioProvider),
+                      roomId: _chatroom!.id,
+                      targetId: _contextTarget!,
+                      isCurrent: () =>
+                          mounted &&
+                          ref.read(accountNotifierProvider).id == owner,
+                      onClose: _returnToLatest,
+                      onReply: (message) => setState(
+                        () => _replyTo = ChatReply.fromMessage(message),
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: EdgeInsets.only(top: 16),
+                      reverse: true,
+                      itemCount: chatMessages.length,
+                      itemBuilder: (context, index) {
+                        final message = chatMessages[index];
+                        return Align(
+                          alignment:
+                              message.senderType != ChatMessageSenderType.user
+                              ? Alignment.centerLeft
+                              : Alignment.centerRight,
+                          child: ChatMessageWidget(
+                            message: message,
+                            onReply: (target) => setState(
+                              () => _replyTo = ChatReply.fromMessage(target),
+                            ),
+                            onQuoteTap: _openQuote,
+                          ),
+                        );
+                      },
+                    ),
             ),
             ChatInputWidget(
+              key: const ValueKey('chat-composer'),
+              replyTo: _replyTo,
+              onCancelReply: () => setState(() => _replyTo = null),
               disabled:
                   chatMessageProvider.isProcessing ||
                   chatMessageProvider.isFetching,
               onSubmit: (value, files) {
+                final reply = _replyTo;
+                if (_contextTarget != null) _returnToLatest();
+                setState(() {
+                  _replyTo = null;
+                  _contextTarget = null;
+                });
                 _periodicMessagePoolingTimer?.cancel();
                 ref
                     .read(chatMessageNotifierProvider.notifier)
@@ -251,6 +313,7 @@ class _ChatroomPageState extends ConsumerState<LegacyChatroomPage> {
                       chatRoomId: _chatroom!.id,
                       senderType: ChatMessageSenderType.user,
                       content: value,
+                      replyTo: reply,
                       files: files,
                       onCompleted: () =>
                           _poolLatestMessages(chatRoomId: _chatroom!.id),
