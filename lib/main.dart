@@ -1,3 +1,5 @@
+import 'package:flutter_ad_ecommerce/provider/user_consent_provider.dart';
+import 'package:flutter_ad_ecommerce/shared/widgets/consent_session_host.dart';
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -103,6 +105,8 @@ class _MyAppState extends ConsumerState<MyApp> {
   StreamSubscription<RemoteMessage>? _foregroundMessages;
   StreamSubscription<User?>? _authSubscription;
   int _authGeneration = 0;
+  bool _loginTransition = false;
+  ProviderSubscription<bool>? _consentSubscription;
   GoRouter? _debugRouter;
   ValueNotifier<RouterSession>? _debugSession;
   bool _debugStartupPending = true;
@@ -169,6 +173,18 @@ class _MyAppState extends ConsumerState<MyApp> {
   @override
   void initState() {
     super.initState();
+    _consentSubscription = ref.listenManual(
+      userConsentProvider.select((c) => c.blocksAccess),
+      (previous, blocked) {
+        if (previous == true &&
+            !blocked &&
+            isLoggedIn &&
+            !_loginTransition &&
+            ref.read(userConsentProvider).owner != null) {
+          unawaited(_handleLoginAftermath());
+        }
+      },
+    );
     if (kDebugMode) {
       _debugSession = ValueNotifier((
         isLoggedIn: isLoggedIn,
@@ -201,18 +217,22 @@ class _MyAppState extends ConsumerState<MyApp> {
         final String currentTimeZone = await FlutterTimezone.getLocalTimezone();
         log("current timezone: $currentTimeZone");
         if (!mounted || generation != _authGeneration) return;
+        _loginTransition = true;
         final result = await accountNotifier.loadAccountInfo(
           user,
           timezone: currentTimeZone,
         );
         if (!mounted || generation != _authGeneration) return;
+        _loginTransition = false;
         if (result.isSuccess) {
           setState(() {
             isLoggedIn = true;
             isLoading = false;
           });
           _refreshDebugRouting();
-          _handleLoginAftermath();
+          if (!ref.read(userConsentProvider).blocksAccess) {
+            unawaited(_handleLoginAftermath());
+          }
         } else {
           setState(() {
             isLoggedIn = false;
@@ -222,6 +242,7 @@ class _MyAppState extends ConsumerState<MyApp> {
           _refreshDebugRouting();
         }
       } else {
+        _loginTransition = false;
         ref.read(systemNotifierProvider.notifier).clearSessionCredentials();
         ref.read(appBadgeProvider).configureSession(null, foreground: false);
         await _foregroundMessages?.cancel();
@@ -244,7 +265,8 @@ class _MyAppState extends ConsumerState<MyApp> {
     ) async {
       if (event.token != null &&
           isLoggedIn &&
-          FirebaseAuth.instance.currentUser != null) {
+          FirebaseAuth.instance.currentUser != null &&
+          !ref.read(userConsentProvider).blocksAccess) {
         await ref.read(deviceRegistrationProvider).register(event.token!);
       }
     });
@@ -253,6 +275,7 @@ class _MyAppState extends ConsumerState<MyApp> {
   @override
   void dispose() {
     _authGeneration++;
+    _consentSubscription?.close();
     _debugRouter?.routerDelegate.removeListener(_saveDebugRoute);
     _debugRouter?.dispose();
     _debugSession?.dispose();
@@ -263,11 +286,13 @@ class _MyAppState extends ConsumerState<MyApp> {
   }
 
   Future<void> _handleLoginAftermath() async {
+    if (ref.read(userConsentProvider).blocksAccess) return;
     final loginAccount = ref.read(accountNotifierProvider).id;
     final String? fcmToken = await FirebaseMessaging.instance.getToken();
     if (!mounted ||
         !isLoggedIn ||
-        ref.read(accountNotifierProvider).id != loginAccount) {
+        ref.read(accountNotifierProvider).id != loginAccount ||
+        ref.read(userConsentProvider).blocksAccess) {
       return;
     }
     if (fcmToken != null) {
@@ -277,7 +302,8 @@ class _MyAppState extends ConsumerState<MyApp> {
     await _foregroundMessages?.cancel();
     if (!mounted ||
         !isLoggedIn ||
-        ref.read(accountNotifierProvider).id != loginAccount) {
+        ref.read(accountNotifierProvider).id != loginAccount ||
+        ref.read(userConsentProvider).blocksAccess) {
       return;
     }
     _foregroundMessages = FirebaseMessaging.onMessage.listen((message) {
@@ -325,6 +351,7 @@ class _MyAppState extends ConsumerState<MyApp> {
   }
 
   Future<void> _loadAdDailyStats() async {
+    if (ref.read(userConsentProvider).blocksAccess) return;
     ApiCallManager.updateApiCallTimestamp("advertisements");
     final result = await ref
         .read(systemNotifierProvider.notifier)
@@ -348,10 +375,12 @@ class _MyAppState extends ConsumerState<MyApp> {
         if (AppConstants.notificationSseEnabled) {
           content = NotificationSyncHost(loggedIn: isLoggedIn, child: content);
         }
-        return AppBadgeHost(
-          loggedIn: isLoggedIn,
-          sessionReady: !isLoading,
-          child: content,
+        return ConsentSessionHost(
+          child: AppBadgeHost(
+            loggedIn: isLoggedIn,
+            sessionReady: !isLoading,
+            child: content,
+          ),
         );
       },
       routerConfig:

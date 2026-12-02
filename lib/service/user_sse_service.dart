@@ -77,6 +77,7 @@ class UserSseService {
     required this.onReset,
     required this.onStatus,
     this.watchdog = const Duration(seconds: 45),
+    this.onConsentRequired,
   });
   final Dio dio;
   final String path;
@@ -87,6 +88,7 @@ class UserSseService {
   final void Function() onReset;
   final void Function(String status) onStatus;
   final Duration watchdog;
+  final void Function()? onConsentRequired;
   String? cursor;
   bool ready = false;
   int _generation = 0;
@@ -179,6 +181,12 @@ class UserSseService {
           } catch (_) {}
           if (!_running || generation != _generation) break;
           final code = error['code'];
+          if (status == 403 && code == 'CONSENT_REQUIRED') {
+            _running = false;
+            onStatus('consent_required');
+            onConsentRequired?.call();
+            break;
+          }
           if (status == 401 && !authAttempted) {
             authAttempted = true;
             final refreshed = await refreshToken();
@@ -222,6 +230,12 @@ class UserSseService {
               jsonDecode(frame.data) as Map,
             );
             if (frame.event == 'stream.reset') {
+              if (data['reason'] == 'consent_required') {
+                _running = false;
+                onStatus('consent_required');
+                onConsentRequired?.call();
+                break;
+              }
               if (data['reason'] == 'auth_expired') {
                 if (authenticatedAt != null &&
                     DateTime.now().difference(authenticatedAt) >

@@ -14,11 +14,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _TestAccount extends AccountNotifier {
   @override
-  AccountInfo build() => AccountInfo.zero().copyWith(
-    id: 'user',
-    oauthId: 'firebase-user',
-    termsAcceptedAt: DateTime(2026, 9, 17),
-  );
+  AccountInfo build() =>
+      AccountInfo.zero().copyWith(id: 'user', oauthId: 'firebase-user');
 
   @override
   Future<Result> refreshAccountInfo() async => Result.success();

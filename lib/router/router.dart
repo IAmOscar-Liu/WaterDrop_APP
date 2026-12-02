@@ -298,7 +298,7 @@ GoRouter getRouter({
           ),
           GoRoute(
             path: Routes.userConsentPage,
-            builder: (context, state) => const UserConsentPage(),
+            builder: (context, state) => const ReadOnlyConsentPage(),
           ),
         ],
       ),

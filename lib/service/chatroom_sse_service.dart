@@ -16,6 +16,7 @@ class ChatroomSseService extends UserSseService {
     required super.onReset,
     required super.onStatus,
     super.watchdog,
+    super.onConsentRequired,
   }) : super(
          path: '/api/chatroom/events',
          cursorInvalidCode: 'CHAT_STREAM_CURSOR_INVALID',

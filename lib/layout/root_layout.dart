@@ -1,3 +1,6 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_ad_ecommerce/provider/user_consent_provider.dart';
+import 'package:flutter_ad_ecommerce/pages/user_consent_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_ad_ecommerce/constants/colors.dart';
 import 'package:flutter_ad_ecommerce/router/routes.dart';
@@ -46,7 +49,11 @@ class _RootLayoutState extends State<RootLayout> {
       if (!mounted ||
           !widget.isLoggedIn ||
           widget.isLoading ||
-          widget.error != null) {
+          widget.error != null ||
+          ProviderScope.containerOf(
+            context,
+            listen: false,
+          ).read(userConsentProvider).blocksAccess) {
         return;
       }
       final event = pendingNotificationTap.value;
@@ -106,6 +113,32 @@ class _RootLayoutState extends State<RootLayout> {
         ),
       );
     }
-    return widget.navigationShell;
+    if (!widget.isLoggedIn) return widget.navigationShell;
+    return _ConsentedRootContent(
+      onReady: _schedulePendingTap,
+      child: widget.navigationShell,
+    );
+  }
+}
+
+class _ConsentedRootContent extends ConsumerWidget {
+  const _ConsentedRootContent({required this.onReady, required this.child});
+  final VoidCallback onReady;
+  final Widget child;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final blocked = ref.watch(
+      userConsentProvider.select((c) => c.blocksAccess),
+    );
+    ref.listen(userConsentProvider.select((c) => c.blocksAccess), (_, blocked) {
+      if (!blocked) onReady();
+    });
+    final recheckingAcceptedSession = ref.watch(
+      userConsentProvider.select((c) => c.isRecheckingAcceptedSession),
+    );
+    if (blocked && !recheckingAcceptedSession) {
+      return const UserConsentPage();
+    }
+    return AbsorbPointer(absorbing: blocked, child: child);
   }
 }

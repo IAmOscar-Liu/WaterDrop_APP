@@ -1,3 +1,4 @@
+import 'package:flutter_ad_ecommerce/provider/user_consent_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_ad_ecommerce/provider/account_provider.dart';
 import 'package:flutter_ad_ecommerce/provider/notification_sync_provider.dart';
@@ -20,6 +21,7 @@ class NotificationSyncHost extends ConsumerStatefulWidget {
 class _NotificationSyncHostState extends ConsumerState<NotificationSyncHost>
     with WidgetsBindingObserver {
   bool _foreground = true;
+  bool _consentBlocked = false;
   String? _user;
   late NotificationSyncController _controller;
   @override
@@ -35,7 +37,10 @@ class _NotificationSyncHostState extends ConsumerState<NotificationSyncHost>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-    _controller.configureSession(_user, foreground: _foreground);
+    _controller.configureSession(
+      _user,
+      foreground: _foreground && !ref.read(userConsentProvider).blocksAccess,
+    );
   }
 
   @override
@@ -44,11 +49,19 @@ class _NotificationSyncHostState extends ConsumerState<NotificationSyncHost>
     final user = widget.loggedIn && account.oauthId.isNotEmpty
         ? account.id
         : null;
-    if (user != _user) {
+    final blocked = ref.watch(
+      userConsentProvider.select((c) => c.blocksAccess),
+    );
+    if (user != _user || blocked != _consentBlocked) {
+      _consentBlocked = blocked;
       _user = user;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          _controller.configureSession(_user, foreground: _foreground);
+          _controller.configureSession(
+            _user,
+            foreground:
+                _foreground && !ref.read(userConsentProvider).blocksAccess,
+          );
         }
       });
     }

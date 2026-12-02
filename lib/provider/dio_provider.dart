@@ -1,3 +1,4 @@
+import 'package:flutter_ad_ecommerce/provider/user_consent_provider.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show Ref;
 import 'package:flutter_ad_ecommerce/constants/app_constants.dart';
@@ -83,6 +84,26 @@ Dio dio(Ref ref) {
         handler.next(response);
       },
       onRequest: (options, handler) {
+        final consent = ref.read(userConsentProvider);
+        if (consent.blocksAccess &&
+            !consentExemptRequest(options.method, options.uri.path)) {
+          handler.reject(
+            DioException(
+              requestOptions: options,
+              response: Response(
+                requestOptions: options,
+                statusCode: 403,
+                data: {
+                  'success': false,
+                  'code': 'CONSENT_REQUIRED',
+                  'statusCode': 403,
+                },
+              ),
+              type: DioExceptionType.badResponse,
+            ),
+          );
+          return;
+        }
         if (options.extra['requiresAuth'] != false) {
           final owner = ref.read(accountNotifierProvider).id;
           final originalOwner = options.extra['authOwner'];
@@ -106,6 +127,20 @@ Dio dio(Ref ref) {
       },
       onError: (error, handler) async {
         final request = error.requestOptions;
+        final data = error.response?.data;
+        if (error.response?.statusCode == 403 &&
+            data is Map &&
+            data['code'] == 'CONSENT_REQUIRED' &&
+            request.extra['authOwner'] ==
+                ref.read(accountNotifierProvider).id) {
+          ref
+              .read(userConsentProvider)
+              .requireConsent(
+                requestOwner: request.extra['authOwner'] as String?,
+              );
+          handler.next(error);
+          return;
+        }
         if (error.response?.statusCode != 401 ||
             request.extra['requiresAuth'] == false ||
             request.extra['isRetry'] == true ||

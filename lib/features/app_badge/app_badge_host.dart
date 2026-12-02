@@ -1,3 +1,4 @@
+import 'package:flutter_ad_ecommerce/provider/user_consent_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_ad_ecommerce/constants/app_constants.dart';
@@ -40,7 +41,7 @@ class _AppBadgeHostState extends ConsumerState<AppBadgeHost>
     final account = ref.read(accountNotifierProvider);
     _controller.configureSession(
       widget.loggedIn && account.oauthId.isNotEmpty ? account.id : null,
-      foreground: _foreground,
+      foreground: _foreground && !ref.read(userConsentProvider).blocksAccess,
     );
   }
 
@@ -53,6 +54,7 @@ class _AppBadgeHostState extends ConsumerState<AppBadgeHost>
   @override
   Widget build(BuildContext context) {
     ref.watch(accountNotifierProvider.select((a) => a.id));
+    ref.watch(userConsentProvider.select((c) => c.blocksAccess));
     WidgetsBinding.instance.addPostFrameCallback((_) => _configure());
     if (AppConstants.chatSseEnabled) {
       ref.listen(

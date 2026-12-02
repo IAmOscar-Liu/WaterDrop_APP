@@ -1,3 +1,5 @@
+import 'package:flutter_ad_ecommerce/models/chatroom.dart';
+import 'chat_message_widget.dart' show ChatQuoteWidget;
 import 'package:flutter_ad_ecommerce/shared/widgets/app_snackbar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,9 +11,13 @@ class ChatInputWidget extends StatefulWidget {
     super.key,
     required this.disabled,
     required this.onSubmit,
+    this.replyTo,
+    this.onCancelReply,
   });
 
   final bool disabled;
+  final ChatReply? replyTo;
+  final VoidCallback? onCancelReply;
 
   /// text can be empty if [files] is not empty.
   final void Function(String text, List<XFile> files) onSubmit;
@@ -222,6 +228,11 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.replyTo != null)
+            ChatQuoteWidget(
+              reply: widget.replyTo!,
+              onCancel: widget.onCancelReply,
+            ),
           if (_attachments.isNotEmpty) ...[
             _AttachmentPreview(
               files: _attachments,

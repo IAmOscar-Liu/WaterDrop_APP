@@ -1,3 +1,4 @@
+import 'package:flutter_ad_ecommerce/provider/user_consent_provider.dart';
 import 'dart:developer';
 
 import 'package:dio/dio.dart';
@@ -24,11 +25,13 @@ class AccountNotifier extends _$AccountNotifier {
 
   void reset() {
     _sessionGeneration++;
+    ref.read(userConsentProvider).configureSession(null);
     state = AccountInfo.zero();
   }
 
   Future<Result> loadAccountInfo(User user, {String? timezone}) async {
     final generation = ++_sessionGeneration;
+    ref.read(userConsentProvider).beginSession();
     try {
       final response = await ref
           .read(dioProvider)
@@ -57,6 +60,7 @@ class AccountNotifier extends _$AccountNotifier {
       ref
           .read(systemNotifierProvider.notifier)
           .setAccessToken(data['data']['token']);
+      ref.read(userConsentProvider).configureSession(state.id, state.consent);
 
       return Result.success();
     } on DioException catch (e) {
@@ -139,25 +143,5 @@ class AccountNotifier extends _$AccountNotifier {
 
   void updateGroupId(String groupId) {
     state = state.copyWith(groupId: groupId);
-  }
-
-  Future<Result<bool>> updateTermsAcceptedAt() async {
-    try {
-      final response = await ref
-          .read(dioProvider)
-          .post("/api/auth/terms-accepted-at");
-      final data = response.data;
-      if (data['success'] != true || data["data"] == null) {
-        throw Exception("Failed to update terms accepted at");
-      }
-      state = AccountInfo.fromApiResponseMap(data["data"]);
-      return Result.success(true);
-    } on DioException catch (e) {
-      log("Error updating terms accepted at: ${getDioExceptionMessage(e)}");
-      return Result.failure(getDioExceptionMessage(e));
-    } catch (e) {
-      log("Error updating terms accepted at: $e");
-      return Result.failure(AppFailure.from(e));
-    }
   }
 }

@@ -1,3 +1,4 @@
+import 'package:flutter_ad_ecommerce/provider/user_consent_provider.dart';
 import 'package:flutter_ad_ecommerce/utils/app_failure.dart';
 import 'dart:async';
 
@@ -20,13 +21,15 @@ final chatSyncProvider = ChangeNotifierProvider<ChatSyncController>((ref) {
     ref.watch(dioProvider),
     ref.read(chatTokenRefreshProvider),
     useSnapshots: !kDebugMode,
+    onConsentRequired: () => ref.read(userConsentProvider).requireConsent(),
   );
 });
 
 class ChatDraft {
-  ChatDraft(this.content, this.files) : id = const Uuid().v4();
+  ChatDraft(this.content, this.files, {this.replyTo}) : id = const Uuid().v4();
   final String id;
   final String content;
+  final ChatReply? replyTo;
   final List<XFile> files;
   final DateTime createdAt = DateTime.now();
   List<Map<String, dynamic>>? attachments;
@@ -96,10 +99,12 @@ class ChatSyncController extends ChangeNotifier {
     this.dio,
     Future<bool> Function() refreshToken, {
     this.useSnapshots = true,
+    void Function()? onConsentRequired,
   }) {
     stream = ChatroomSseService(
       dio: dio,
       refreshToken: refreshToken,
+      onConsentRequired: onConsentRequired,
       onReady: _ready,
       onEvent: applyEvent,
       onReset: _resetCaches,
@@ -130,6 +135,7 @@ class ChatSyncController extends ChangeNotifier {
   String? visibleRoom;
   Object? visibleOwner;
   bool get isDisposed => _disposed;
+  int get sessionVersion => _session;
   int listVersion = 0;
   int _totalUnread = 0;
   final _optimisticReads = <String, _OptimisticRoomRead>{};
@@ -776,8 +782,13 @@ class ChatSyncController extends ChangeNotifier {
     pending.removeWhere((draft) => draft.confirmed);
   }
 
-  Future<void> send(String id, String content, List<XFile> files) async {
-    final draft = ChatDraft(content, List.of(files));
+  Future<void> send(
+    String id,
+    String content,
+    List<XFile> files, {
+    ChatReply? replyTo,
+  }) async {
+    final draft = ChatDraft(content, List.of(files), replyTo: replyTo);
     drafts.putIfAbsent(id, () => []).add(draft);
     await retrySend(id, draft);
   }
@@ -835,6 +846,7 @@ class ChatSyncController extends ChangeNotifier {
           'content': draft.content.isEmpty ? null : draft.content,
           'attachments': draft.attachments,
           'clientMessageId': draft.id,
+          if (draft.replyTo != null) 'replyToMessageId': draft.replyTo!.id,
         },
       );
       if (!_valid(session) || histories[id]?.removed == true) return;
@@ -846,8 +858,15 @@ class ChatSyncController extends ChangeNotifier {
       _confirmDraft(id, message);
     } catch (error) {
       if (_valid(session) && !draft.confirmed) {
-        draft.retryable = _code(error) != 'CLIENT_MESSAGE_ID_CONFLICT';
-        draft.error = draft.retryable ? _error(error) : '訊息內容衝突，請重新撰寫';
+        draft.retryable = ![
+          'CLIENT_MESSAGE_ID_CONFLICT',
+          'CHAT_REPLY_TARGET_UNAVAILABLE',
+        ].contains(_code(error));
+        draft.error = _code(error) == 'CHAT_REPLY_TARGET_UNAVAILABLE'
+            ? '原訊息無法顯示，請重新選擇回覆對象'
+            : draft.retryable
+            ? _error(error)
+            : '訊息內容衝突，請重新撰寫';
       }
     } finally {
       if (_valid(session)) {

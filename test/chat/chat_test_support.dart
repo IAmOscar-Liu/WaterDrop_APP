@@ -17,6 +17,8 @@ Map<String, dynamic> message(
   'clientMessageId': clientId,
   'senderType': 'seller',
   'content': '你好 $id',
+  'replyToMessageId': null,
+  'replyTo': null,
   'attachments': [],
   'createdAt': '2026-10-11T01:00:00.000Z',
 };
