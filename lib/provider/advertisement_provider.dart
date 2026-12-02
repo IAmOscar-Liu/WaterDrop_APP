@@ -4,6 +4,8 @@ import 'dart:developer';
 import 'dart:math' show min;
 
 import 'package:dio/dio.dart';
+import 'package:flutter_ad_ecommerce/provider/ad_video_preloader_provider.dart';
+import 'package:flutter_ad_ecommerce/provider/account_provider.dart';
 import 'package:flutter_ad_ecommerce/models/advertisement.dart';
 import 'package:flutter_ad_ecommerce/provider/dio_provider.dart';
 import 'package:flutter_ad_ecommerce/provider/system_provider.dart';
@@ -19,26 +21,38 @@ part 'advertisement_provider.g.dart';
 
 @Riverpod()
 class AdvertisementNotifier extends _$AdvertisementNotifier {
-  // bool _isMarkingAdvertisementAsCompleted = false;
+  int _loadGeneration = 0;
+  bool _disposed = false;
 
   @override
   CustomAsyncValue<List<Advertisement>> build() {
-    // Start with an empty list - advertisements will be loaded from API
+    ref.onDispose(() => _disposed = true);
     return CustomAsyncValue.initial();
   }
 
   void reset() {
+    _loadGeneration++;
+    ref.read(adVideoPreloaderProvider).clear();
     state = CustomAsyncValue.initial();
   }
 
   /// Loads advertisements from the API
   Future<void> loadAdvertisements({required int limit}) async {
+    final generation = ++_loadGeneration;
+    final owner = ref.read(accountNotifierProvider).id;
+    final preloader = ref.read(adVideoPreloaderProvider);
+    preloader.clear();
+    bool current() =>
+        !_disposed &&
+        generation == _loadGeneration &&
+        ref.read(accountNotifierProvider).id == owner;
     try {
       state = CustomAsyncValue.loading();
       final response = await ref
           .read(dioProvider)
           .get("/api/advertisement/list", queryParameters: {"limit": limit});
 
+      if (!current()) return;
       final data = response.data;
       if (data['success'] != true || data['data']?['advertisements'] is! List) {
         throw Exception("Failed to get response data");
@@ -55,10 +69,13 @@ class AdvertisementNotifier extends _$AdvertisementNotifier {
       // final List<Advertisement> advertisements = [];
 
       state = CustomAsyncValue.done(advertisements);
+      if (advertisements.isNotEmpty) preloader.prepare(advertisements.first);
     } on DioException catch (e) {
+      if (!current()) return;
       log('Error loading advertisements: $e');
       state = CustomAsyncValue.error(AppFailure.from(e));
     } catch (e) {
+      if (!current()) return;
       log('Error loading advertisements: $e');
       state = CustomAsyncValue.error(AppFailure.from(e));
     }

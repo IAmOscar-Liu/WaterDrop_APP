@@ -59,6 +59,16 @@ You can replace the `API_BASE_URL` value with any reachable local tunnel URL. Ke
 
 `API_BASE_URL` is only honored in non-release builds. Release builds, including Xcode archives for TestFlight, always use the flavor's configured API URL.
 
+### Debug page restoration
+
+Debug builds remember the last page locally for the signed-in account and flavor. After one restart to load this feature, navigate to a page; subsequent hot restarts reopen it after login finishes. Ordinary debug app launches also restore it. Hot reload keeps the existing router.
+
+Tabs and list pages are restored, and product, order, chat, and message details reload from their IDs. Product details retain the selected variant and read-only flags. Restored pages rebuild a back path to a bottom-navigation tab (for example, 我的 → 我的收藏 → 商品介紹); the full navigation history, dialogs, scroll positions, and unsaved form values are not restored. Checkout/payment screens resume at the cart instead of replaying a transaction. Temporary media previews retain the preceding saved page.
+
+Launch links and notification taps take precedence. Signing out clears the saved page. Profile and release builds do not read or write this debug navigation state.
+
+Debug builds keep chat and notification SSE active but use live REST list pagination, without allocating frozen snapshots. This avoids exhausting the server's snapshot quota during repeated hot restarts or filter changes. Live page boundaries can shift as items arrive; profile/release builds retain frozen snapshots for scrolling stability. SSE connection limits still apply, and the shared transport honors `Retry-After` before reconnecting.
+
 ### Chatroom SSE rollout
 
 The user-scoped SSE implementation uses the [confirmed backend sync contract](doc/FLUTTER_CHATROOM_SSE_API_CHANGES.md) and is enabled by default in all builds. No SSE flag is needed, including when using a local API tunnel:

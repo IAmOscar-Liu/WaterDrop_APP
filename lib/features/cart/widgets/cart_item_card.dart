@@ -37,7 +37,11 @@ class CartItemCard extends ConsumerWidget {
     context.push(
       Routes.singleProductDetails,
       // extra: {"productId": product.id, "hideAddCartItemButton": true},
-      extra: {"product": product, "hideAddCartItemButton": true},
+      extra: {
+        "product": product,
+        "productVariantId": productVariantId,
+        "hideAddCartItemButton": true,
+      },
     );
   }
 

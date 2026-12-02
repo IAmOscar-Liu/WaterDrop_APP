@@ -768,6 +768,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(orders.chatRefreshes, status == null ? 0 : 1);
       if (status != null) {
+        // The cart refreshes while the completion dialog is still open.
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(container.read(cartProvider).data, isEmpty);
+        expect(find.text('購物車是空的'), findsOneWidget);
         await tester.tap(find.text('確定'));
         await tester.pumpAndSettle();
         expect(find.text('購物車是空的'), findsOneWidget);

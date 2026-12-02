@@ -19,6 +19,7 @@ final notificationSyncProvider =
         ref.watch(dioProvider),
         ref.read(chatTokenRefreshProvider),
         now: ref.read(notificationCacheClockProvider),
+        useSnapshots: !kDebugMode,
       );
     });
 
@@ -79,6 +80,7 @@ class NotificationSyncController extends ChangeNotifier {
     this.dio,
     Future<bool> Function() refreshToken, {
     DateTime Function()? now,
+    this.useSnapshots = true,
   }) : _now = now ?? DateTime.now {
     stream = UserSseService(
       dio: dio,
@@ -95,6 +97,8 @@ class NotificationSyncController extends ChangeNotifier {
     );
   }
   final Dio dio;
+  // Debug restarts/filter changes should not consume server snapshot slots.
+  final bool useSnapshots;
   final DateTime Function() _now;
   final _queryCache = <NotificationQueryKey, NotificationQuery>{};
   NotificationQueryKey _key(NotificationQuery q) =>
@@ -606,10 +610,11 @@ class NotificationSyncController extends ChangeNotifier {
         (q.retryAt?.isAfter(DateTime.now()) ?? false)) {
       return;
     }
-    final token = more && !(q.expires?.isBefore(DateTime.now()) ?? true)
+    final token =
+        useSnapshots && more && !(q.expires?.isBefore(DateTime.now()) ?? true)
         ? q.snapshot
         : null;
-    final page = token == null ? 1 : q.page + 1;
+    final page = more && (!useSnapshots || token != null) ? q.page + 1 : 1;
     final epoch = _epoch;
     final generation = ++q.generation;
     final revision = q.revision;
@@ -633,7 +638,9 @@ class NotificationSyncController extends ChangeNotifier {
           'onlyUnread': q.onlyUnread,
           if (q.type != null) 'types': q.type!.wireValue,
           if (q.search.isNotEmpty) 'search': q.search,
-          if (token == null) 'snapshot': true else 'listSnapshot': token,
+          if (useSnapshots) ...{
+            if (token == null) 'snapshot': true else 'listSnapshot': token,
+          },
         },
       );
       if (!valid()) return;
@@ -653,8 +660,10 @@ class NotificationSyncController extends ChangeNotifier {
           if (q.search.isEmpty || values.any((v) => v.id == id)) q.ids.add(id);
         }
       }
-      q.snapshot = data['listSnapshot'] as String;
-      q.expires = DateTime.parse(data['listSnapshotExpiresAt'] as String);
+      q.snapshot = useSnapshots ? data['listSnapshot'] as String : null;
+      q.expires = useSnapshots
+          ? DateTime.parse(data['listSnapshotExpiresAt'] as String)
+          : null;
       q.page = page;
       q.total = data['total'] as int;
       q.totalPages = data['totalPages'] as int;
@@ -763,28 +772,40 @@ class NotificationSyncController extends ChangeNotifier {
   Future<Result<bool>> markRead(String id) => _mutate(id, delete: false);
   Future<Result<bool>> delete(String id) => _mutate(id, delete: true);
 
-  Future<Result<bool>> deleteMany(Iterable<String> messageIds) {
+  Future<Result<bool>> markReadMany(Iterable<String> messageIds) =>
+      _mutateMany(messageIds, delete: false);
+
+  Future<Result<bool>> deleteMany(Iterable<String> messageIds) =>
+      _mutateMany(messageIds, delete: true);
+
+  Future<Result<bool>> _mutateMany(
+    Iterable<String> messageIds, {
+    required bool delete,
+  }) {
+    final action = delete ? 'delete' : 'read';
     final ids = messageIds.toSet().toList();
     if (ids.isEmpty || ids.length > 200) {
       return Future.value(Result.failure('請選取 1 至 200 則訊息'));
     }
     if (_user == null) return Future.value(Result.failure('請先登入'));
-    if (ids.any(deleting)) return Future.value(Result.failure('訊息處理中，請稍後再試'));
+    if (ids.any((id) => deleting(id) || _mutations.containsKey('read:$id'))) {
+      return Future.value(Result.failure('訊息處理中，請稍後再試'));
+    }
     final epoch = _epoch;
     final future = Future<Result<bool>>.microtask(
-      () => _performMutation(ids.first, true, epoch, deleteIds: ids),
+      () => _performMutation(ids.first, delete, epoch, batchIds: ids),
     );
     for (final id in ids) {
-      _mutations['delete:$id'] = future;
-      _beginOptimistic('delete:$id', id);
+      _mutations['$action:$id'] = future;
+      _beginOptimistic('$action:$id', id);
     }
     _notify();
     future.whenComplete(() {
       if (!_valid(epoch)) return;
       for (final id in ids) {
-        _mutations.remove('delete:$id');
+        _mutations.remove('$action:$id');
       }
-      _finishOptimistic(ids.map((id) => 'delete:$id'));
+      _finishOptimistic(ids.map((id) => '$action:$id'));
       _trimUnused();
       _notify();
     });
@@ -819,9 +840,9 @@ class NotificationSyncController extends ChangeNotifier {
     String id,
     bool delete,
     int epoch, {
-    List<String>? deleteIds,
+    List<String>? batchIds,
   }) async {
-    final ids = deleteIds ?? [id];
+    final ids = batchIds ?? [id];
     if (!_valid(epoch)) return Result.failure('登入狀態已變更');
     final cancel = CancelToken();
     _requests.add(cancel);
@@ -834,9 +855,7 @@ class NotificationSyncController extends ChangeNotifier {
             )
           : await dio.post(
               '/api/notification/sync/mark-as-read',
-              data: {
-                'notificationIds': [id],
-              },
+              data: {'notificationIds': ids},
               cancelToken: cancel,
             );
       if (!_valid(epoch)) return Result.failure('登入狀態已變更');
@@ -860,18 +879,23 @@ class NotificationSyncController extends ChangeNotifier {
           _changed(entry.key);
         }
       } else {
-        for (final raw in data['notifications'] as List) {
-          final value = _parseItem(raw);
-          if (value.id != id || !value.isRead) {
+        final values = (data['notifications'] as List).map(_parseItem).toList();
+        for (final value in values) {
+          if (!ids.contains(value.id) || !value.isRead) {
             throw const FormatException('Invalid read response');
           }
+        }
+        for (final value in values) {
           if (_upsert(value)) _changed(value.id);
         }
         // A no-op read can mean another device already read OR deleted it.
         // Reconcile that item when our cache cannot distinguish the two.
-        if ((data['notifications'] as List).isEmpty &&
-            item(id)?.isRead != true &&
-            !unavailable(id)) {
+        for (final id in ids.where(
+          (id) =>
+              !values.any((value) => value.id == id) &&
+              item(id)?.isRead != true &&
+              !unavailable(id),
+        )) {
           try {
             final detail = await dio.get(
               '/api/notification/sync/$id',
@@ -903,7 +927,7 @@ class NotificationSyncController extends ChangeNotifier {
       if (!_valid(epoch)) return Result.failure('登入狀態已變更');
       if (delete
           ? ids.every(_deleted.containsKey)
-          : item(id)?.isRead == true || unavailable(id)) {
+          : ids.every((id) => item(id)?.isRead == true || unavailable(id))) {
         return Result.success(
           true,
         ); // A server event already confirmed the change.

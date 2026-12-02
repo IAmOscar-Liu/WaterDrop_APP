@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:flutter_ad_ecommerce/models/chatroom.dart';
+import 'package:flutter_ad_ecommerce/router/routes.dart';
 import 'package:flutter_ad_ecommerce/constants/app_constants.dart';
 import 'package:flutter_ad_ecommerce/pages/chatroom_list_page.dart';
 import 'package:flutter_ad_ecommerce/provider/chat_sync_provider.dart';
@@ -15,6 +18,108 @@ import 'package:visibility_detector/visibility_detector.dart';
 import 'chat_test_support.dart';
 
 void main() {
+  test('top-level order ID survives room projections and serialization', () {
+    final value = Chatroom.fromApiResponseMap({
+      ...room('a'),
+      'orderId': 'order-a',
+    });
+    expect(value.copyWith(totalUnread: 0).orderId, 'order-a');
+    expect(value.toMap()['orderId'], 'order-a');
+  });
+
+  for (final nested in [false, true]) {
+    for (final unread in [0, 2]) {
+      testWidgets(
+        'swipe opens linked order without reading chat (nested=$nested, unread=$unread)',
+        (tester) async {
+          final interval = VisibilityDetectorController.instance.updateInterval;
+          VisibilityDetectorController.instance.updateInterval = Duration.zero;
+          addTearDown(
+            () =>
+                VisibilityDetectorController.instance.updateInterval = interval,
+          );
+          final api = ChatAdapter();
+          final dio = Dio(BaseOptions(baseUrl: 'https://example.test'))
+            ..httpClientAdapter = api;
+          final sync = ChatSyncController(dio, () async => false);
+          api.handler = (_) async => jsonResponse({
+            ...listResponse([
+              {
+                ...room('a', unread: unread),
+                'accountId': 'seller',
+                'product': {'name': '訂單商品'},
+                if (nested)
+                  'order': {'id': 'order-a', 'orderStatus': 'paid'}
+                else
+                  'orderId': 'order-a',
+              },
+            ]),
+            'listState': listState(1, unread: unread),
+          });
+          Object? orderExtra;
+          final router = GoRouter(
+            observers: [chatRouteObserver],
+            routes: [
+              GoRoute(path: '/', builder: (_, _) => const ChatroomListPage()),
+              GoRoute(
+                path: Routes.singleOrderDetails,
+                builder: (_, state) {
+                  orderExtra = state.extra;
+                  return const Scaffold(body: Text('訂單頁'));
+                },
+              ),
+            ],
+          );
+          sync.configureSession('u', foreground: true);
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                chatSyncProvider.overrideWith((ref) => sync),
+                dioProvider.overrideWithValue(dio),
+              ],
+              child: MaterialApp.router(routerConfig: router),
+            ),
+          );
+          addTearDown(() async {
+            await tester.pumpWidget(const SizedBox.shrink());
+            router.dispose();
+            dio.close(force: true);
+          });
+          for (var i = 0; i < 10 && api.connections.isEmpty; i++) {
+            await tester.pump(const Duration(milliseconds: 1));
+          }
+          api.event('stream.ready', {'schemaVersion': 1, 'cursor': 'head'});
+          await tester.pumpAndSettle();
+          final pane = find.ancestor(
+            of: find.text('訂單商品'),
+            matching: find.byType(SwipeActionPane),
+          );
+          await tester.drag(pane, const Offset(-240, 0));
+          await tester.pumpAndSettle();
+          expect(find.text('查看訂單'), findsOneWidget);
+          expect(find.text('標為已讀'), unread > 0 ? findsOneWidget : findsNothing);
+          expect(
+            tester.widget<SwipeActionPane>(pane).width,
+            unread > 0 ? 176 : 88,
+          );
+          await tester.tap(find.text('查看訂單'));
+          await tester.pumpAndSettle();
+          expect(find.text('訂單頁'), findsOneWidget);
+          expect(orderExtra, {'orderId': 'order-a'});
+          expect(sync.totalUnread, unread);
+          expect(sync.histories, isEmpty);
+          expect(api.requests.where((r) => r.method != 'GET'), isEmpty);
+          router.pop();
+          await tester.pumpAndSettle();
+          expect(find.text('訂單商品'), findsOneWidget);
+          expect(find.text('查看訂單'), findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+        skip: !AppConstants.chatSseEnabled,
+      );
+    }
+  }
+
   for (final failure in [false, true]) {
     testWidgets(
       'swipe marks an unread room without opening its history (failure=$failure)',

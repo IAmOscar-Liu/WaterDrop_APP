@@ -19,6 +19,7 @@ final chatSyncProvider = ChangeNotifierProvider<ChatSyncController>((ref) {
   return ChatSyncController(
     ref.watch(dioProvider),
     ref.read(chatTokenRefreshProvider),
+    useSnapshots: !kDebugMode,
   );
 });
 
@@ -91,7 +92,11 @@ class _OptimisticRoomRead {
 /// Shared session state. REST completions are guarded by session and snapshot
 /// generations; streams route synchronously before their checkpoint advances.
 class ChatSyncController extends ChangeNotifier {
-  ChatSyncController(this.dio, Future<bool> Function() refreshToken) {
+  ChatSyncController(
+    this.dio,
+    Future<bool> Function() refreshToken, {
+    this.useSnapshots = true,
+  }) {
     stream = ChatroomSseService(
       dio: dio,
       refreshToken: refreshToken,
@@ -105,6 +110,9 @@ class ChatSyncController extends ChangeNotifier {
     );
   }
   final Dio dio;
+  // Hot restarts discard tokens while server snapshots retain their quota.
+  // Debug uses live REST pagination; the shared SSE transport stays enabled.
+  final bool useSnapshots;
   late final ChatroomSseService stream;
   final Map<String, ChatHistory> histories = {};
   final Map<String, List<ChatDraft>> drafts = {};
@@ -483,7 +491,9 @@ class ChatSyncController extends ChangeNotifier {
       _listSnapshot = null;
     }
     final snapshot = _listSnapshot;
-    final page = more && _listSnapshot != null ? _page + 1 : 1;
+    final page = more && (!useSnapshots || _listSnapshot != null)
+        ? _page + 1
+        : 1;
     final gen = ++_listGeneration;
     // Only a snapshot started after HTTP acknowledgement can reconcile a read.
     final acknowledgedReads = {
@@ -493,7 +503,7 @@ class ChatSyncController extends ChangeNotifier {
     final session = _session;
     _listRequest?.cancel();
     final cancel = _listRequest = CancelToken();
-    if (_listSnapshot == null) {
+    if (page == 1 && _listSnapshot == null) {
       _page = 0;
       _totalPages = 0;
     }
@@ -508,18 +518,20 @@ class ChatSyncController extends ChangeNotifier {
         queryParameters: {
           'page': page,
           'limit': AppConstants.paginationPageSize,
-          if (_listSnapshot == null)
-            'snapshot': true
-          else
-            'listSnapshot': _listSnapshot,
+          if (useSnapshots) ...{
+            if (_listSnapshot == null)
+              'snapshot': true
+            else
+              'listSnapshot': _listSnapshot,
+          },
         },
       );
       if (!_valid(session) || gen != _listGeneration) return;
       final data = _data(response);
-      _listSnapshot = data['listSnapshot'] as String;
-      _snapshotExpires = DateTime.tryParse(
-        data['listSnapshotExpiresAt'] as String? ?? '',
-      );
+      _listSnapshot = useSnapshots ? data['listSnapshot'] as String : null;
+      _snapshotExpires = useSnapshots
+          ? DateTime.tryParse(data['listSnapshotExpiresAt'] as String? ?? '')
+          : null;
       for (final raw in data['rooms'] as List) {
         final room = Chatroom.fromApiResponseMap(
           Map<String, dynamic>.from(raw),

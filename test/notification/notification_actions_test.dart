@@ -64,6 +64,92 @@ Future<(ChatAdapter, NotificationSyncController)> openMessages(
 }
 
 void main() {
+  for (final failure in [false, true]) {
+    testWidgets(
+      'batch read uses one request and preserves selection on failure=$failure',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 740));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final pending = Completer<ResponseBody>();
+        final (api, sync) = await openMessages(
+          tester,
+          mutation: (_) => pending.future,
+        );
+        await tester.tap(find.byTooltip('編輯訊息'));
+        await tester.pumpAndSettle();
+        final read = find.byWidgetPredicate(
+          (w) => w is IconButton && w.tooltip == '標為已讀所選訊息',
+        );
+        final delete = find.byWidgetPredicate(
+          (w) => w is IconButton && w.tooltip == '刪除所選訊息',
+        );
+        expect(read, findsNothing);
+        expect(delete, findsNothing);
+        expect(
+          find.descendant(of: find.byType(AppBar), matching: delete),
+          findsNothing,
+        );
+        await tester.tap(find.text('全選'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.getCenter(read).dy,
+          tester.getCenter(find.text('已選取2則')).dy,
+        );
+        expect(tester.getCenter(delete).dy, tester.getCenter(read).dy);
+        final unreadBefore = sync.stats?.total;
+        await tester.tap(read);
+        await tester.pumpAndSettle();
+        expect(find.text('確定要將這 2 則訊息標為已讀嗎？'), findsOneWidget);
+        expect(api.requests.where((r) => r.method == 'POST'), isEmpty);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(find.text('已選取2則'), findsOneWidget);
+        expect(api.requests.where((r) => r.method == 'POST'), isEmpty);
+        await tester.tap(read);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(TextButton, '標為已讀'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        final requests = api.requests.where((r) => r.method == 'POST').toList();
+        expect(requests, hasLength(1));
+        expect(requests.single.path, '/api/notification/sync/mark-as-read');
+        expect(
+          requests.single.data['notificationIds'],
+          unorderedEquals(['a', 'b']),
+        );
+        expect(tester.widget<IconButton>(read).onPressed, isNull);
+        expect(tester.widget<IconButton>(delete).onPressed, isNull);
+        pending.complete(
+          failure
+              ? jsonResponse({'message': 'failed'}, status: 503)
+              : jsonResponse({
+                  'notifications': [
+                    notice('a', version: 2, read: true),
+                    notice('b', version: 2, read: true),
+                  ],
+                  'stats': counts(2, unread: 0),
+                }),
+        );
+        await tester.pumpAndSettle();
+        if (failure) {
+          expect(find.text('已選取2則'), findsOneWidget);
+          expect(tester.widget<IconButton>(read).onPressed, isNotNull);
+          expect(sync.item('a')?.isRead, isFalse);
+          expect(sync.item('b')?.isRead, isFalse);
+          expect(sync.stats?.total, unreadBefore);
+        } else {
+          expect(find.text('選取訊息'), findsNothing);
+          expect(find.text('所選訊息已標為已讀'), findsOneWidget);
+          expect(sync.item('a')?.isRead, isTrue);
+          expect(sync.item('b')?.isRead, isTrue);
+          expect(sync.stats?.total, 0);
+        }
+        expect(tester.takeException(), isNull);
+      },
+      skip: !AppConstants.notificationSseEnabled,
+    );
+  }
+
   testWidgets(
     'left swipe reveals choices and read action does not delete',
     (tester) async {
@@ -211,8 +297,8 @@ void main() {
       await tester.tap(find.text('全選'));
       await tester.pumpAndSettle();
       expect(find.text('已選取2則'), findsOneWidget);
-      expect(find.text('全不選'), findsOneWidget);
-      await tester.tap(find.text('全不選'));
+      expect(find.text('取消全選'), findsOneWidget);
+      await tester.tap(find.text('取消全選'));
       await tester.pumpAndSettle();
       expect(find.text('已選取0則'), findsOneWidget);
       await tester.tap(find.text('全選'));

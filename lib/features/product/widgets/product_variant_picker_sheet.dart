@@ -38,7 +38,7 @@ Future<ProductVariant?> showProductVariantPickerSheet(
               const SizedBox(height: 16),
               Text(
                 productName,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: AppColors.primaryTextColor,
@@ -56,10 +56,11 @@ Future<ProductVariant?> showProductVariantPickerSheet(
                     spacing: 8,
                     runSpacing: 8,
                     children: variants.map((variant) {
-                      return FilledButton(
-                        style: FilledButton.styleFrom(
+                      return OutlinedButton(
+                        style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.primaryTextColor,
-                          backgroundColor: AppColors.navbarIndicatorColor,
+                          backgroundColor: AppColors.tileColor,
+                          side: const BorderSide(color: AppColors.borderColor),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
                             vertical: 10,
@@ -71,23 +72,12 @@ Future<ProductVariant?> showProductVariantPickerSheet(
                           ),
                         ),
                         onPressed: () => Navigator.of(context).pop(variant),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.add, size: 16),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                variant.displayName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          variant.displayName,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       );
                     }).toList(),

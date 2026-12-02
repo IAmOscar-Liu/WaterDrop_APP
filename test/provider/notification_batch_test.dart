@@ -10,6 +10,50 @@ import '../notification/notification_sync_test.dart' show notice, counts, page;
 void main() {
   for (final success in [false, true]) {
     test(
+      'legacy batch read preserves already-read state on failure (success=$success)',
+      () async {
+        final api = ChatAdapter();
+        final dio = Dio(BaseOptions(baseUrl: 'https://example.test'))
+          ..httpClientAdapter = api;
+        final container = ProviderContainer(
+          overrides: [dioProvider.overrideWithValue(dio)],
+        );
+        addTearDown(() {
+          container.dispose();
+          dio.close(force: true);
+        });
+        var read = false;
+        api.handler = (r) async {
+          if (r.method == 'POST') {
+            read = success;
+            return success
+                ? jsonResponse({})
+                : jsonResponse({'message': 'failed'}, status: 503);
+          }
+          if (r.path.endsWith('/stats')) {
+            return jsonResponse(counts(2, unread: read ? 0 : 1));
+          }
+          return jsonResponse(
+            page([notice('a', read: true), notice('b', read: read)]),
+          );
+        };
+        final notifier = container.read(messageNotifierProvider.notifier);
+        await notifier.loadMessages();
+        final result = await notifier.markManyAsRead(['a', 'b', 'a']);
+        expect(result.isSuccess, success);
+        final messages = container.read(messageNotifierProvider).data!.messages;
+        expect(messages.singleWhere((m) => m.id == 'a').isRead, isTrue);
+        expect(messages.singleWhere((m) => m.id == 'b').isRead, success);
+        expect(api.requests.singleWhere((r) => r.method == 'POST').data, {
+          'notificationIds': ['a', 'b'],
+        });
+        await settle();
+      },
+    );
+  }
+
+  for (final success in [false, true]) {
+    test(
       'legacy batch delete restores rows only when deletion fails (success=$success)',
       () async {
         final api = ChatAdapter();

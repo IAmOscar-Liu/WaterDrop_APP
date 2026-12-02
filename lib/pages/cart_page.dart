@@ -700,10 +700,11 @@ class _CartPageState extends ConsumerState<CartPage> {
                                       }
                                       return currentOrder;
                                     })
-                                    .then((value) {
-                                      final orderStatus = value is Order
-                                          ? value.orderStatus
+                                    .then((value) async {
+                                      final order = value is Order
+                                          ? value
                                           : null;
+                                      final orderStatus = order?.orderStatus;
                                       if (orderStatus == OrderStatus.paid ||
                                           orderStatus ==
                                               OrderStatus.paymentProcessing) {
@@ -717,44 +718,72 @@ class _CartPageState extends ConsumerState<CartPage> {
                                               )
                                               .refreshChatroomsAfterCheckout(),
                                         );
-                                        return showAppDialog(
-                                          // ignore: use_build_context_synchronously
-                                          context: context,
-                                          builder: (context) {
-                                            return AlertDialog(
-                                              backgroundColor:
-                                                  AppColors.dialogBgColor,
-                                              title: Text(
-                                                orderStatus == OrderStatus.paid
-                                                    ? "交易成功"
-                                                    : "付款確認中，請至訂單記錄查看原訂單狀態，避免重複付款。ATM轉帳請依原付款資訊完成付款。",
-                                                style: TextStyle(
-                                                  color: Colors.white,
-                                                ),
-                                              ),
-                                              actions: [
-                                                TextButton(
-                                                  onPressed: () => Navigator.of(
-                                                    context,
-                                                  ).pop(true),
-                                                  child: const Text(
-                                                    '確定',
-                                                    style: TextStyle(
-                                                      color: Colors.white,
-                                                    ),
+                                        await Future.wait([
+                                          ref
+                                              .read(cartProvider.notifier)
+                                              .loadCartItems(),
+                                          showAppDialog(
+                                            // ignore: use_build_context_synchronously
+                                            context: context,
+                                            builder: (context) {
+                                              return AlertDialog(
+                                                backgroundColor:
+                                                    AppColors.dialogBgColor,
+                                                title: Text(
+                                                  orderStatus ==
+                                                          OrderStatus.paid
+                                                      ? "交易成功"
+                                                      : "付款確認中，請至訂單記錄查看原訂單狀態，避免重複付款。ATM轉帳請依原付款資訊完成付款。",
+                                                  style: TextStyle(
+                                                    color: Colors.white,
                                                   ),
                                                 ),
-                                              ],
-                                            );
-                                          },
-                                        );
+                                                actions: [
+                                                  if (order != null)
+                                                    TextButton(
+                                                      onPressed: () {
+                                                        final router =
+                                                            GoRouter.of(
+                                                              context,
+                                                            );
+                                                        Navigator.of(
+                                                          context,
+                                                        ).pop();
+                                                        router.push(
+                                                          Routes
+                                                              .singleOrderDetails,
+                                                          extra: {
+                                                            'orderId': order.id,
+                                                          },
+                                                        );
+                                                      },
+                                                      child: const Text('查看訂單'),
+                                                    ),
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        Navigator.of(
+                                                          context,
+                                                        ).pop(true),
+                                                    child: const Text(
+                                                      '確定',
+                                                      style: TextStyle(
+                                                        color: Colors.white,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              );
+                                            },
+                                          ),
+                                        ]);
                                       }
                                     })
                                     .then((value) {
                                       return Future.wait([
-                                        ref
-                                            .read(cartProvider.notifier)
-                                            .loadCartItems(),
+                                        if (!shouldRefreshProducts)
+                                          ref
+                                              .read(cartProvider.notifier)
+                                              .loadCartItems(),
                                         ref
                                             .read(
                                               accountNotifierProvider.notifier,

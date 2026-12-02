@@ -93,16 +93,20 @@ final tabRoutes = StatefulShellRoute.indexedStack(
   ],
 );
 
+typedef RouterSession = ({bool isLoggedIn, bool isLoading, dynamic error});
+
 GoRouter getRouter({
   String? initialLocation,
   required bool isLoggedIn,
   required bool isLoading,
   dynamic error,
+  ValueListenable<RouterSession>? session,
   // void Function(Uri)? setDeepLinkUri,
 }) {
   return GoRouter(
     navigatorKey: kReleaseMode ? _rootNavigatorKey : null,
     initialLocation: initialLocation ?? Routes.initialPage,
+    refreshListenable: session,
     redirect: (context, state) {
       final normalizedLocation = normalizeDeepLinkLocation(state.uri);
       if (normalizedLocation != null &&
@@ -115,7 +119,9 @@ GoRouter getRouter({
       ShellRoute(
         observers: [chatRouteObserver],
         redirect: (context, state) {
-          print("[redirect] root layout: ${state.matchedLocation}");
+          if (kDebugMode) {
+            debugPrint("[redirect] root layout: ${state.matchedLocation}");
+          }
 
           // final uri = state.uri;
           // final isDeepLink = uri.hasScheme && uri.scheme.isNotEmpty;
@@ -124,24 +130,38 @@ GoRouter getRouter({
           //   setDeepLinkUri?.call(uri);
           // }
 
-          if (isLoading || error != null) return null;
+          final current =
+              session?.value ??
+              (isLoggedIn: isLoggedIn, isLoading: isLoading, error: error);
+          if (current.isLoading || current.error != null) return null;
 
           final inPrivatePage = state.matchedLocation != Routes.signIn;
-          if (isLoggedIn && !inPrivatePage) {
+          if (current.isLoggedIn && !inPrivatePage) {
             return Routes.homePage;
-          } else if (!isLoggedIn) {
+          } else if (!current.isLoggedIn) {
             return Routes.signIn;
           }
           return null;
         },
         builder: (context, state, navigationShell) {
           // print("root layout: ${state.matchedLocation}");
-          return RootLayout(
+          Widget layout(RouterSession current) => RootLayout(
+            isLoggedIn: current.isLoggedIn,
+            isLoading: current.isLoading,
+            error: current.error,
+            navigationShell: navigationShell,
+          );
+          if (session != null) {
+            return ValueListenableBuilder<RouterSession>(
+              valueListenable: session,
+              builder: (context, current, _) => layout(current),
+            );
+          }
+          return layout((
             isLoggedIn: isLoggedIn,
             isLoading: isLoading,
             error: error,
-            navigationShell: navigationShell,
-          );
+          ));
           // if (isLoading) {
           //   return Scaffold(
           //     backgroundColor: AppColors.primaryColor,

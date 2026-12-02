@@ -1,3 +1,9 @@
+import 'package:flutter/foundation.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_ad_ecommerce/router/debug_route_store.dart';
+import 'package:flutter_ad_ecommerce/router/routes.dart';
+import 'package:flutter_ad_ecommerce/service/notification_tap_service.dart';
 import 'package:flutter_ad_ecommerce/shared/widgets/app_snackbar.dart';
 import 'package:flutter_ad_ecommerce/shared/widgets/app_dialog.dart';
 import 'package:flutter_ad_ecommerce/features/message/widgets/notification_sync_host.dart';
@@ -60,11 +66,24 @@ Future<void> bootstrap(AppFlavor flavor) async {
     localNotificationService: localNotificationService,
   );
 
-  runApp(ProviderScope(child: const MyApp()));
+  DebugRouteStore? debugRouteStore;
+  if (kDebugMode) {
+    try {
+      debugRouteStore = DebugRouteStore(
+        await SharedPreferences.getInstance(),
+        flavor: flavor.name,
+      );
+    } catch (error) {
+      debugPrint('Could not load debug page storage: $error');
+    }
+  }
+  runApp(ProviderScope(child: MyApp(debugRouteStore: debugRouteStore)));
 }
 
 class MyApp extends ConsumerStatefulWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, this.debugRouteStore});
+
+  final DebugRouteStore? debugRouteStore;
 
   static void loadAdDailyStats(BuildContext context) {
     _MyAppState? state = context.findAncestorStateOfType<_MyAppState>();
@@ -84,10 +103,85 @@ class _MyAppState extends ConsumerState<MyApp> {
   StreamSubscription<RemoteMessage>? _foregroundMessages;
   StreamSubscription<User?>? _authSubscription;
   int _authGeneration = 0;
+  GoRouter? _debugRouter;
+  ValueNotifier<RouterSession>? _debugSession;
+  bool _debugStartupPending = true;
+
+  void _saveDebugRoute() {
+    final router = _debugRouter;
+    final owner = FirebaseAuth.instance.currentUser?.uid;
+    if (!kDebugMode ||
+        _debugStartupPending ||
+        isLoading ||
+        !isLoggedIn ||
+        error != null ||
+        owner == null ||
+        router == null ||
+        router.routerDelegate.currentConfiguration.isEmpty) {
+      return;
+    }
+    unawaited(
+      widget.debugRouteStore?.save(owner, router.state.uri, router.state.extra),
+    );
+  }
+
+  void _refreshDebugRouting() {
+    if (!kDebugMode) return;
+    final router = _debugRouter;
+    if (router == null) return;
+    _debugSession!.value = (
+      isLoggedIn: isLoggedIn,
+      isLoading: isLoading,
+      error: error,
+    );
+    if (!_debugStartupPending || isLoading || error != null) return;
+    final generation = _authGeneration;
+    final owner = FirebaseAuth.instance.currentUser?.uid;
+    final snapshot = isLoggedIn ? widget.debugRouteStore?.read(owner) : null;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || generation != _authGeneration) return;
+      // Explicit launch links and notification navigation take precedence.
+      final platformRoute =
+          WidgetsBinding.instance.platformDispatcher.defaultRouteName;
+      final location = router.state.uri.path;
+      final canRestore =
+          snapshot != null &&
+          (platformRoute == '/' || platformRoute == Routes.homePage) &&
+          (location == Routes.homePage || location == Routes.signIn) &&
+          pendingNotificationTap.value == null;
+      if (canRestore) {
+        await snapshot.reopen(
+          router,
+          canContinue: () =>
+              mounted &&
+              generation == _authGeneration &&
+              pendingNotificationTap.value == null,
+        );
+      }
+      WidgetsBinding.instance.ensureVisualUpdate();
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || generation != _authGeneration) return;
+      _debugStartupPending = false;
+      _saveDebugRoute();
+    });
+  }
 
   @override
   void initState() {
     super.initState();
+    if (kDebugMode) {
+      _debugSession = ValueNotifier((
+        isLoggedIn: isLoggedIn,
+        isLoading: isLoading,
+        error: error,
+      ));
+      _debugRouter = getRouter(
+        isLoggedIn: isLoggedIn,
+        isLoading: isLoading,
+        session: _debugSession,
+      );
+      _debugRouter!.routerDelegate.addListener(_saveDebugRoute);
+    }
 
     Future.delayed(const Duration(milliseconds: 1500), () {
       FlutterNativeSplash.remove();
@@ -117,6 +211,7 @@ class _MyAppState extends ConsumerState<MyApp> {
             isLoggedIn = true;
             isLoading = false;
           });
+          _refreshDebugRouting();
           _handleLoginAftermath();
         } else {
           setState(() {
@@ -124,8 +219,10 @@ class _MyAppState extends ConsumerState<MyApp> {
             isLoading = false;
             error = result.error;
           });
+          _refreshDebugRouting();
         }
       } else {
+        ref.read(systemNotifierProvider.notifier).clearSessionCredentials();
         ref.read(appBadgeProvider).configureSession(null, foreground: false);
         await _foregroundMessages?.cancel();
         if (!mounted || generation != _authGeneration) return;
@@ -137,6 +234,8 @@ class _MyAppState extends ConsumerState<MyApp> {
           isLoggedIn = false;
           isLoading = false;
         });
+        if (kDebugMode) unawaited(widget.debugRouteStore?.clear());
+        _refreshDebugRouting();
       }
     });
 
@@ -154,6 +253,9 @@ class _MyAppState extends ConsumerState<MyApp> {
   @override
   void dispose() {
     _authGeneration++;
+    _debugRouter?.routerDelegate.removeListener(_saveDebugRoute);
+    _debugRouter?.dispose();
+    _debugSession?.dispose();
     _authSubscription?.cancel();
     super.dispose();
     _tokenChangeSubscription.cancel();
@@ -252,11 +354,9 @@ class _MyAppState extends ConsumerState<MyApp> {
           child: content,
         );
       },
-      routerConfig: getRouter(
-        isLoading: isLoading,
-        isLoggedIn: isLoggedIn,
-        error: error,
-      ),
+      routerConfig:
+          _debugRouter ??
+          getRouter(isLoading: isLoading, isLoggedIn: isLoggedIn, error: error),
       debugShowCheckedModeBanner: false,
       theme:
           ThemeData.from(

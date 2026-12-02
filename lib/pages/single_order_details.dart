@@ -355,7 +355,11 @@ class _SingleOrderDetailsState extends ConsumerState<SingleOrderDetails>
 
     context.push(
       Routes.singleProductDetails,
-      extra: {"productId": product.id, "hideAddCartItemButton": true},
+      extra: {
+        "productId": product.id,
+        "productVariantId": item.productVariantId,
+        "hideAddCartItemButton": true,
+      },
     );
   }
 

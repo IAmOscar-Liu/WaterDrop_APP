@@ -119,12 +119,14 @@ Future<void> _openProduct(
   String source = 'cart',
   bool hideCollection = false,
   bool omitCollectionStatus = false,
+  String? productVariantId,
 }) async {
   final dio = api.createDio();
   addTearDown(() => dio.close());
   final product = api.product;
   if (omitCollectionStatus) product.remove('isCollected');
   final extra = <String, dynamic>{
+    if (productVariantId != null) 'productVariantId': productVariantId,
     if (source == 'order')
       'productId': 'product'
     else
@@ -177,22 +179,31 @@ Future<void> _tapAction(WidgetTester tester, String label) async {
 }
 
 void main() {
-  for (final policy in <Map<String, dynamic>>[
-    {'refundWindowDays': 8},
-    {'refundWindowDays': 3},
-    {'refundWindowDays': 0},
-    {'refundWindowDays': null},
-    {},
+  for (final policy in <(Map<String, dynamic>, String?)>[
+    ({'refundWindowHours': 0}, '無鑑賞期'),
+    ({'refundWindowHours': 1}, '1小時鑑賞期'),
+    ({'refundWindowHours': 12}, '12小時鑑賞期'),
+    ({'refundWindowHours': 24}, '1日鑑賞期'),
+    ({'refundWindowHours': 36}, '36小時鑑賞期'),
+    ({'refundWindowHours': 72}, '3日鑑賞期'),
+    ({'refundWindowHours': 73}, '3日鑑賞期'),
+    ({'refundWindowHours': 95}, '3日鑑賞期'),
+    ({'refundWindowHours': 168}, '7日鑑賞期'),
+    ({'refundWindowHours': 192}, '8日鑑賞期'),
+    ({'refundWindowHours': 720}, '30日鑑賞期'),
+    ({'refundWindowHours': null}, null),
+    ({}, null),
   ]) {
-    testWidgets('product refund badge respects policy $policy', (tester) async {
-      final api = _CollectionApi()..refundPolicy = policy;
+    testWidgets('unnamed variant refund badge respects hours ${policy.$1}', (
+      tester,
+    ) async {
+      final api = _CollectionApi()
+        ..refundPolicy = {'refundWindowDays': 99}
+        ..variants = [
+          {'id': 'default', ...policy.$1},
+        ];
       await _openProduct(tester, api);
-      final days = policy['refundWindowDays'] as int?;
-      final label = days != null && days > 0
-          ? '$days日鑑賞期'
-          : days == 0
-          ? '無鑑賞期'
-          : null;
+      final label = policy.$2;
       if (label == null) {
         expect(find.textContaining('鑑賞期'), findsNothing);
       } else {
@@ -202,22 +213,172 @@ void main() {
               .ancestor(of: find.text(label), matching: find.byType(Wrap))
               .first,
         );
-        expect(chips.children.last, isA<Container>());
         final texts = chips.children.map(
           (chip) => ((chip as Container).child as Text).data,
         );
         expect(texts, ['狀態：上架中', '庫存：0', label]);
       }
+      expect(find.text('99日鑑賞期'), findsNothing);
       final copied = Product.fromApiResponseMap(
         api.product,
       ).copyWith(isCollected: true);
+      final variant = copied.variants.single.copyWith(price: 10);
       expect(
-        copied.toMap().containsKey('refundWindowDays'),
-        policy.containsKey('refundWindowDays'),
+        variant.toMap().containsKey('refundWindowHours'),
+        policy.$1.containsKey('refundWindowHours'),
       );
-      expect(copied.refundWindowDays, days);
+      expect(variant.refundWindowHours, policy.$1['refundWindowHours']);
+      expect(copied.toMap().containsKey('refundWindowDays'), isFalse);
     });
   }
+
+  testWidgets(
+    'switching selected variants recomputes the policy without inheritance',
+    (tester) async {
+      final api = _CollectionApi()
+        ..refundPolicy = {'refundWindowDays': 99}
+        ..variants = [
+          {
+            'id': 'trial',
+            'name': '體驗班',
+            'availableStock': 3,
+            'refundWindowHours': 0,
+          },
+          {
+            'id': 'advanced',
+            'name': '進階班',
+            'availableStock': 3,
+            'refundWindowHours': 36,
+          },
+          {
+            'id': 'full',
+            'name': '完整課程',
+            'availableStock': 3,
+            'refundWindowHours': null,
+          },
+          {'id': 'unknown', 'name': '待確認', 'availableStock': 3},
+        ];
+      await _openProduct(tester, api, source: 'collection');
+      expect(find.text('依所選規格'), findsNothing);
+      expect(find.textContaining('鑑賞期'), findsNothing);
+      for (final selection in [
+        ('體驗班', '無鑑賞期'),
+        ('進階班', '36小時鑑賞期'),
+        ('完整課程', null),
+        ('待確認', null),
+      ]) {
+        await tester.ensureVisible(find.text(selection.$1));
+        await tester.tap(find.text(selection.$1));
+        await tester.pumpAndSettle();
+        expect(find.text('依所選規格'), findsNothing);
+        if (selection.$2 == null) {
+          expect(find.textContaining('鑑賞期'), findsNothing);
+        } else {
+          expect(find.text(selection.$2!), findsOneWidget);
+        }
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final policies in <(List<Map<String, dynamic>>, String?)>[
+    (
+      [
+        {'refundWindowHours': 192},
+        {'refundWindowHours': 192},
+      ],
+      '8日鑑賞期',
+    ),
+    (
+      [
+        {'refundWindowHours': 0},
+        {'refundWindowHours': 0},
+      ],
+      '無鑑賞期',
+    ),
+    (
+      [
+        {'refundWindowHours': null},
+        {'refundWindowHours': null},
+      ],
+      null,
+    ),
+    (
+      [
+        {'refundWindowHours': 192},
+        {'refundWindowHours': 720},
+      ],
+      null,
+    ),
+    (
+      [
+        {'refundWindowHours': 192},
+        {'refundWindowHours': null},
+      ],
+      null,
+    ),
+    (
+      [
+        {'refundWindowHours': 192},
+        {},
+      ],
+      null,
+    ),
+  ]) {
+    testWidgets(
+      'unselected variants show only a known common policy ${policies.$1}',
+      (tester) async {
+        final api = _CollectionApi()
+          ..variants = [
+            for (var i = 0; i < policies.$1.length; i++)
+              {
+                'id': 'variant-$i',
+                'name': '規格$i',
+                'availableStock': 3,
+                ...policies.$1[i],
+              },
+          ];
+        await _openProduct(tester, api, source: 'collection');
+        final options = tester.widgetList<SelectionOptionTile>(
+          find.byType(SelectionOptionTile),
+        );
+        expect(options, hasLength(2));
+        expect(options.every((option) => !option.isSelected), isTrue);
+        expect(find.text('依所選規格'), findsNothing);
+        if (policies.$2 == null) {
+          expect(find.textContaining('鑑賞期'), findsNothing);
+        } else {
+          expect(find.text(policies.$2!), findsOneWidget);
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'cart detail preserves the selected row policy even if now sold out',
+    (tester) async {
+      final api = _CollectionApi()
+        ..variants = [
+          {
+            'id': 'trial',
+            'name': '體驗班',
+            'availableStock': 2,
+            'refundWindowHours': 0,
+          },
+          {
+            'id': 'advanced',
+            'name': '進階班',
+            'availableStock': 0,
+            'refundWindowHours': 192,
+          },
+        ];
+      await _openProduct(tester, api, productVariantId: 'advanced');
+      expect(find.text('8日鑑賞期'), findsOneWidget);
+      expect(find.text('無鑑賞期'), findsNothing);
+      expect(find.text('依所選規格'), findsNothing);
+      expect(find.text('庫存：0'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'named variants stay visible and cart uses the selected in-stock variant',

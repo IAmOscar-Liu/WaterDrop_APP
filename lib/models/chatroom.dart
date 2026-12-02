@@ -12,6 +12,7 @@ class Chatroom {
   final String? accountId;
   final String? productId;
   final String? productVariantId;
+  final String? orderId;
   final ChatRoomStatus status;
 
   final Product? product;
@@ -32,6 +33,7 @@ class Chatroom {
     this.accountId,
     this.productId,
     this.productVariantId,
+    this.orderId,
     this.status = ChatRoomStatus.inactive,
     this.product,
     this.variant,
@@ -70,6 +72,7 @@ class Chatroom {
     String? accountId,
     String? productId,
     String? productVariantId,
+    String? orderId,
     ChatRoomStatus? status,
     Product? product,
     ProductVariant? variant,
@@ -88,6 +91,7 @@ class Chatroom {
       accountId: accountId ?? this.accountId,
       productId: productId ?? this.productId,
       productVariantId: productVariantId ?? this.productVariantId,
+      orderId: orderId ?? this.orderId,
       status: status ?? this.status,
       product: product ?? this.product,
       variant: variant ?? this.variant,
@@ -106,6 +110,7 @@ class Chatroom {
       'accountId': accountId,
       'productId': productId,
       'productVariantId': productVariantId,
+      'orderId': orderId,
       'status': status.wireValue,
       'createdAt': createdAt?.millisecondsSinceEpoch,
       'updatedAt': updatedAt?.millisecondsSinceEpoch,
@@ -122,6 +127,7 @@ class Chatroom {
       accountId: ParseUtils.parseString(map['accountId']),
       productId: ParseUtils.parseString(map['productId']),
       productVariantId: ParseUtils.parseString(map['productVariantId']),
+      orderId: ParseUtils.parseString(map['orderId']),
       status: ChatRoomStatus.fromWire(ParseUtils.parseString(map['status'])),
       product: map['product'] is Map
           ? Product.fromApiResponseMap(map['product'])

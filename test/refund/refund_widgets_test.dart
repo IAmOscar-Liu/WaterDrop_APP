@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_ad_ecommerce/features/order/widgets/order_item_list.dart';
+import 'package:flutter_ad_ecommerce/features/order/widgets/refund_eligibility_info.dart';
 import 'package:flutter_ad_ecommerce/features/order/widgets/refund_widgets.dart';
 import 'package:flutter_ad_ecommerce/models/order.dart';
 import 'package:flutter_ad_ecommerce/provider/dio_provider.dart';
@@ -50,6 +51,42 @@ void main() {
       refundRequestProvider.overrideWithValue(service),
     ],
     child: MaterialApp(home: Scaffold(body: child)),
+  );
+
+  testWidgets(
+    'refund details retain eligibility and effective deadline without a policy badge',
+    (tester) async {
+      final orderItem = OrderItem.fromApiResponseMap({
+        'refundWindowHoursAtSale': 240,
+        'canRefund': false,
+        'refundBlockReason': 'NOT_RECEIVED',
+        'refundDeadlineAt': null,
+        'product': {
+          'variants': [
+            {'refundWindowHours': 0, 'status': 'inactive'},
+          ],
+        },
+      });
+      await tester.pumpWidget(app(RefundEligibilityInfo(item: orderItem)));
+      expect(find.textContaining('鑑賞期'), findsNothing);
+      expect(find.text('無鑑賞期'), findsNothing);
+      expect(find.textContaining('新申請截止時間'), findsNothing);
+      expect(find.text('尚未確認收貨／交付，暫時無法申請退貨'), findsOneWidget);
+
+      final extended = OrderItem.fromApiResponseMap({
+        'refundWindowHoursAtSale': 12,
+        'canRefund': true,
+        'refundWindowStartsAt': '2026-11-10T03:00:00Z',
+        'originalRefundDeadlineAt': '2026-11-10T15:00:00Z',
+        'refundDeadlineAt': '2026-11-25T03:04:05Z',
+      });
+      await tester.pumpWidget(app(RefundEligibilityInfo(item: extended)));
+      expect(find.textContaining('鑑賞期'), findsNothing);
+      final effective = DateFormat(
+        'yyyy-MM-dd HH:mm',
+      ).format(extended.refundDeadlineAt!.toLocal());
+      expect(find.text('新申請截止時間：$effective'), findsOneWidget);
+    },
   );
 
   testWidgets(

@@ -9,6 +9,8 @@ import 'package:flutter_ad_ecommerce/constants/colors.dart';
 import 'package:flutter_ad_ecommerce/features/product/widgets/product_variant_picker_sheet.dart';
 import 'package:flutter_ad_ecommerce/models/advertisement.dart';
 import 'package:flutter_ad_ecommerce/provider/advertisement_provider.dart';
+import 'package:flutter_ad_ecommerce/provider/ad_video_preloader_provider.dart';
+import 'package:flutter_ad_ecommerce/service/ad_video_preloader.dart';
 import 'package:flutter_ad_ecommerce/provider/cart_provider.dart';
 import 'package:flutter_ad_ecommerce/provider/collection_provider.dart';
 import 'package:flutter_ad_ecommerce/router/routes.dart';
@@ -34,10 +36,33 @@ class AdvertisementPageView extends ConsumerStatefulWidget {
       _AdvertisementPageViewState();
 }
 
-class _AdvertisementPageViewState extends ConsumerState<AdvertisementPageView> {
+class _AdvertisementPageViewState extends ConsumerState<AdvertisementPageView>
+    with WidgetsBindingObserver {
   late StreamSubscription _routeChangeSubscription;
   late final PageController _pageController;
   final List<VideoPlayerController?> _controllers = [];
+  final Set<int> _initializing = {};
+  int _controllerGeneration = 0;
+  bool _manuallyPaused = false;
+
+  VideoPlayerController? get _currentController =>
+      _currentIndex < _controllers.length ? _controllers[_currentIndex] : null;
+
+  bool get _canPlay =>
+      mounted &&
+      (WidgetsBinding.instance.lifecycleState == null ||
+          WidgetsBinding.instance.lifecycleState ==
+              AppLifecycleState.resumed) &&
+      GoRouter.of(context).state.uri.path == Routes.explorePage;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_canPlay && !_manuallyPaused) {
+      _currentController?.play();
+    } else {
+      _currentController?.pause();
+    }
+  }
 
   int _currentIndex = 1; // Start at 1 (first real video)
   Duration _currentVideoPosition = Duration.zero;
@@ -45,6 +70,7 @@ class _AdvertisementPageViewState extends ConsumerState<AdvertisementPageView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _pageController = PageController(initialPage: 1);
     // _pageController.addListener(_onScroll);
 
@@ -52,7 +78,11 @@ class _AdvertisementPageViewState extends ConsumerState<AdvertisementPageView> {
       event,
     ) async {
       if (event.from == Routes.explorePage && event.to != event.from) {
-        _controllers[_currentIndex]?.pause();
+        _currentController?.pause();
+      } else if (event.to == Routes.explorePage &&
+          _canPlay &&
+          !_manuallyPaused) {
+        _currentController?.play();
       }
     });
 
@@ -61,6 +91,8 @@ class _AdvertisementPageViewState extends ConsumerState<AdvertisementPageView> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _controllerGeneration++;
     super.dispose();
     for (var controller in _controllers) {
       controller?.dispose();
@@ -70,29 +102,26 @@ class _AdvertisementPageViewState extends ConsumerState<AdvertisementPageView> {
   }
 
   void _loadAdvertisements() {
-    Future.delayed(Duration.zero, () async {
-      log(
-        "From advertisement_page_view initState - advertisement status: ${ref.read(advertisementNotifierProvider).status.toString()}",
-      );
-      // if (ref.read(advertisementNotifierProvider).isInitial) {
-      //   final remainingVideoCount = ref
-      //       .read(systemNotifierProvider)
-      //       .remainingVideoCount;
-      //   log("remainingVideoCount: $remainingVideoCount");
-      //   await ref
-      //       .read(advertisementNotifierProvider.notifier)
-      //       .loadAdvertisements(limit: min(20, remainingVideoCount));
-      //   // .loadAdvertisements(limit: 10);
-      // }
-      // Initialize controllers after Advertisements are loaded
-      while (!ref.read(advertisementNotifierProvider).isDone) {
-        await Future.delayed(Duration(milliseconds: 250));
-      }
+    if (ref.read(advertisementNotifierProvider).isDone) {
       _initializeControllers();
+      return;
+    }
+    Future.delayed(Duration.zero, () async {
+      while (mounted) {
+        final ads = ref.read(advertisementNotifierProvider);
+        if (ads.hasError) return;
+        if (ads.isDone) {
+          _initializeControllers();
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
     });
   }
 
   void _initializeControllers() {
+    _controllerGeneration++;
+    _initializing.clear();
     // Clear existing controllers
     for (var controller in _controllers) {
       controller?.dispose();
@@ -131,76 +160,59 @@ class _AdvertisementPageViewState extends ConsumerState<AdvertisementPageView> {
     }
   }
 
-  /// NEW: Helper method to initialize a single controller with fallback logic.
   Future<void> _initializeControllerWithFallback(
     int index,
     Advertisement ad,
   ) async {
-    VideoPlayerController controller;
-
-    try {
-      // 1. Attempt to load from the network URL first.
-      if (ad.videoUrl.trim().isEmpty) {
-        throw Exception("Advertisement video URL is empty");
-      }
-      controller = VideoPlayerController.networkUrl(Uri.parse(ad.videoUrl));
-      await controller.initialize();
-      log("Successfully loaded network video: ${ad.id}");
-    } catch (error) {
-      log(
-        "Failed to load network video for ${ad.id}. Reason: $error. Trying asset fallback.",
-      );
-      try {
-        // 2. If network fails, attempt to load from the asset fallback URL.
-        //    IMPORTANT: Make sure your Advertisement model has this field.
-        controller = VideoPlayerController.asset(
-          ad.fallbackVideoUrl ?? Advertisement.defaultFallbackVideoUrl,
-        ); // Assuming this field exists
-        await controller.initialize();
-        log("Successfully loaded asset fallback for: ${ad.id}");
-      } catch (fallbackError) {
-        log(
-          "FATAL: Asset fallback also failed for ${ad.id}. Reason: $fallbackError",
-        );
-        // If both fail, we set the controller at this index to null and exit.
-        if (mounted) {
-          setState(() {
-            _controllers[index] = null;
-          });
+    if (_controllers[index] != null || !_initializing.add(index)) return;
+    final generation = _controllerGeneration;
+    final preloader = ref.read(adVideoPreloaderProvider);
+    final ready = index == 1 ? preloader.takeReady(ad) : null;
+    if (ready != null) {
+      _controllers[index] = ready;
+      _initializing.remove(index);
+      // The first build can render the video immediately. Provider updates and
+      // playback must wait until initState/build has finished.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            generation != _controllerGeneration ||
+            !identical(_controllers[index], ready)) {
+          return;
         }
-        return;
-      }
-    }
-
-    // This code runs only if one of the initializations was successful.
-    if (!mounted) {
-      controller.dispose();
+        _activateController(index, ad, ready);
+      });
       return;
     }
-
-    // Assign the successfully initialized controller to the list.
+    // Only the first real slot owns the startup-prepared controller.
+    final prepared = index == 1 ? preloader.take(ad) : null;
+    final controller = await (prepared ?? initializeAdvertisementVideo(ad));
+    if (!mounted || generation != _controllerGeneration) {
+      await controller?.dispose();
+      return;
+    }
+    _initializing.remove(index);
+    if (controller == null) return;
     _controllers[index] = controller;
+    _activateController(index, ad, controller);
+  }
 
-    // The rest of your original setup logic from the `.then()` block goes here.
-    controller.setLooping(true);
-
+  void _activateController(
+    int index,
+    Advertisement ad,
+    VideoPlayerController controller,
+  ) {
     if (ad.isLandscape == null) {
-      final isLandscape =
-          controller.value.size.width > controller.value.size.height;
       ref
           .read(advertisementNotifierProvider.notifier)
-          .setAdvertisementIsLandscape(ad.id, isLandscape);
+          .setAdvertisementIsLandscape(
+            ad.id,
+            controller.value.size.width > controller.value.size.height,
+          );
     }
-
-    controller.addListener(() {
-      _onVideoPositionChange(ad.id);
-    });
-
-    if (index == 1) {
-      controller.play(); // Only play after the first real video is initialized
+    controller.addListener(() => _onVideoPositionChange(ad.id));
+    if (index == _currentIndex && _canPlay && !_manuallyPaused) {
+      unawaited(controller.play());
     }
-
-    // Trigger a rebuild to show the initialized video player.
     setState(() {});
   }
 
@@ -237,10 +249,15 @@ class _AdvertisementPageViewState extends ConsumerState<AdvertisementPageView> {
 
     // --- Pause old and play new video ---
     _controllers[_currentIndex]?.pause();
-    _controllers[newIndex]?.play();
+    if (newIndex != _currentIndex) _manuallyPaused = false;
+    if (_canPlay && !_manuallyPaused) _controllers[newIndex]?.play();
     setState(() {
       _currentIndex = newIndex;
     });
+
+    if (_controllers[newIndex] == null) {
+      _initializeControllerWithFallback(newIndex, circularList[newIndex]);
+    }
 
     // --- Manage the sliding window of controllers ---
 
@@ -342,7 +359,8 @@ class _AdvertisementPageViewState extends ConsumerState<AdvertisementPageView> {
   }
 
   void _onVideoPositionChange(String advertisementId) {
-    final controller = _controllers[_currentIndex];
+    if (!_canPlay) return;
+    final controller = _currentController;
     if (controller != null &&
         controller.value.isInitialized &&
         circularVideoUrls[_currentIndex].id == advertisementId) {
@@ -392,7 +410,7 @@ class _AdvertisementPageViewState extends ConsumerState<AdvertisementPageView> {
             productName: advertisement.productName,
             variants: availableVariants,
           );
-    if (selectedVariant == null) return;
+    if (!mounted || selectedVariant == null) return;
 
     final result = await ref
         .read(cartProvider.notifier)
@@ -485,16 +503,23 @@ class _AdvertisementPageViewState extends ConsumerState<AdvertisementPageView> {
             // A black Container to ensure the background is always black
             Container(color: Colors.black),
             FittedBox(
-              fit: product.isLandscape == true ? BoxFit.contain : BoxFit.cover,
+              fit:
+                  (product.isLandscape ??
+                      (controller.value.size.width >
+                          controller.value.size.height))
+                  ? BoxFit.contain
+                  : BoxFit.cover,
               child: SizedBox(
                 width: controller.value.size.width,
                 height: controller.value.size.height,
                 child: GestureDetector(
                   onTap: () {
                     if (controller.value.isPlaying) {
+                      _manuallyPaused = true;
                       controller.pause();
                     } else {
-                      controller.play();
+                      _manuallyPaused = false;
+                      if (_canPlay) controller.play();
                     }
                   },
                   child: VideoPlayer(controller),
@@ -650,8 +675,8 @@ class _AdvertisementPageViewState extends ConsumerState<AdvertisementPageView> {
                             },
                           )
                           .then((value) {
-                            // 4. When you return, resume playback in the PageView
-                            if (mounted) {
+                            // Preserve a manual pause when returning to the PageView.
+                            if (_canPlay && !_manuallyPaused) {
                               controller.play();
                             }
                             if (value is! Map) return;

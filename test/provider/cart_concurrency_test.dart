@@ -80,6 +80,46 @@ class Harness {
 }
 
 void main() {
+  for (final knownTarget in [true, false]) {
+    test(
+      'variant changes never inherit the previous refund policy (known: $knownTarget)',
+      () async {
+        final h = Harness();
+        final original = {
+          ...row('a'),
+          'variant': {'id': 'a-variant', 'price': 100, 'refundWindowHours': 0},
+          'product': {
+            'id': 'a',
+            'variants': [
+              if (knownTarget)
+                {'id': 'next', 'price': 200, 'refundWindowHours': 12},
+            ],
+          },
+        };
+        await h.seed([original]);
+        final result = h.cart.updateCartItem(
+          h.state.data!.single,
+          quantity: 1,
+          productVariantId: 'next',
+        );
+        final write = await h.next('PUT', '/api/cart/item/a/variant');
+        final optimistic = h.state.data!.single;
+        expect(optimistic.productVariantId, knownTarget ? 'next' : 'a-variant');
+        expect(optimistic.variant!.refundWindowHours, knownTarget ? 12 : 0);
+        write.reply({});
+        (await h.next('GET', 'api/cart/list')).reply([
+          {
+            ...original,
+            'productVariantId': 'next',
+            'variant': {'id': 'next', 'price': 200, 'refundWindowHours': 12},
+          },
+        ]);
+        expect((await result).isSuccess, isTrue);
+        expect(h.state.data!.single.variant!.refundWindowHours, 12);
+      },
+    );
+  }
+
   test(
     'rapid removals stay optimistic, serialize, and deduplicate repeated taps',
     () async {

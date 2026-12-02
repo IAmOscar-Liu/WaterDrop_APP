@@ -97,16 +97,24 @@ class _SingleProductDetailsState extends ConsumerState<SingleProductDetails> {
   }
 
   void _setProduct(Product product, {bool selectDefault = true}) {
-    final previousId = _selectedVariant?.id;
+    final previousId =
+        _selectedVariant?.id ??
+        (selectDefault && widget.extra is Map
+            ? widget.extra['productVariantId'] as String?
+            : null);
     _product = product;
     _isCollected = product.isCollected ?? (_openedFromCollection ? true : null);
     final variants = product.availableVariants;
     _selectedVariant = null;
-    if (!product.isPurchasable) return;
-    for (final variant in variants) {
+    if (!product.isPurchasable && !_hideAddCartItemButton) return;
+    final selectionVariants = _hideAddCartItemButton
+        ? product.variants
+        : variants;
+    for (final variant in selectionVariants) {
       if (variant.id == previousId) _selectedVariant = variant;
     }
-    if (variants.length == 1 &&
+    if (_selectedVariant == null &&
+        variants.length == 1 &&
         ((previousId == null && selectDefault) ||
             _isSingleUnnamedDefaultVariant(product.activeVariants))) {
       _selectedVariant = variants.first;
@@ -341,9 +349,14 @@ class _SingleProductDetailsState extends ConsumerState<SingleProductDetails> {
 
   Widget _buildVariantSection() {
     final readOnly = !_isProductActive || _hideAddCartItemButton;
-    final variants = _isProductActive
-        ? (_product?.activeVariants ?? const <ProductVariant>[])
-        : (_product?.variants ?? const <ProductVariant>[]);
+    final variants = (_product?.variants ?? const <ProductVariant>[])
+        .where(
+          (variant) =>
+              !_isProductActive ||
+              variant.isActive ||
+              (readOnly && variant.id == _selectedVariant?.id),
+        )
+        .toList();
     // A named variant remains relevant even when it is sold out or is the
     // only purchasable choice. Only the backend's simple/default mode is hidden.
     if (variants.isEmpty || _isSingleUnnamedDefaultVariant(variants)) {
@@ -467,6 +480,7 @@ class _SingleProductDetailsState extends ConsumerState<SingleProductDetails> {
   }
 
   Widget _buildVariantReadOnlyRow(ProductVariant variant) {
+    final isSelected = _selectedVariant?.id == variant.id;
     final stockText = variant.availableStock > 0
         ? '庫存 ${variant.availableStock}'
         : '已售完';
@@ -476,18 +490,28 @@ class _SingleProductDetailsState extends ConsumerState<SingleProductDetails> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: const BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: AppColors.dividerColor, width: 1),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: isSelected
+            ? AppColors.navbarIndicatorColor.withValues(alpha: 0.18)
+            : null,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: isSelected
+              ? AppColors.selectedBorderColor
+              : AppColors.dividerColor,
         ),
       ),
       child: Row(
         children: [
           Icon(
-            Icons.inventory_2_outlined,
+            isSelected ? Icons.check_circle : Icons.inventory_2_outlined,
+            semanticLabel: isSelected ? '已選規格' : null,
             size: 18,
-            color: AppColors.secondaryTextColor,
+            color: isSelected
+                ? AppColors.infoColor
+                : AppColors.secondaryTextColor,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -654,8 +678,30 @@ class _SingleProductDetailsState extends ConsumerState<SingleProductDetails> {
     );
   }
 
+  String? _refundBadgeLabel(ProductVariant variant) {
+    final hours = variant.refundWindowHours;
+    if (hours != null && hours > 72) return '${hours ~/ 24}日鑑賞期';
+    return variant.refundWindowPolicy.badgeLabel;
+  }
+
   Widget _buildStatusStockChips() {
-    final refundWindowDays = _product!.refundWindowDays;
+    final variants = _product!.variants;
+    var refundLabel = _selectedVariant == null
+        ? null
+        : _refundBadgeLabel(_selectedVariant!);
+    if (_selectedVariant == null && variants.isNotEmpty) {
+      // Simple products have one unnamed variant. For multiple variants, show
+      // a common policy only when every variant explicitly reports that policy.
+      final policy = variants.first.refundWindowPolicy;
+      if (policy.isKnown &&
+          variants.every(
+            (variant) =>
+                variant.hasRefundWindowPolicy &&
+                variant.refundWindowHours == policy.hours,
+          )) {
+        refundLabel = _refundBadgeLabel(variants.first);
+      }
+    }
     return Wrap(
       alignment: WrapAlignment.end,
       spacing: 8,
@@ -670,9 +716,9 @@ class _SingleProductDetailsState extends ConsumerState<SingleProductDetails> {
           backgroundColor: AppColors.goldColor,
           textColor: Colors.black,
         ),
-        if (refundWindowDays != null && refundWindowDays >= 0)
+        if (refundLabel != null)
           _buildMetaLabel(
-            refundWindowDays == 0 ? '無鑑賞期' : '$refundWindowDays日鑑賞期',
+            refundLabel,
             backgroundColor: const Color(0xFF655580),
           ),
       ],

@@ -152,7 +152,7 @@ class _MessagePageState extends ConsumerState<MessagePage> with RouteAware {
   bool _onlyUnread = false;
   bool _selectionMode = false;
   bool _busy = false;
-  bool _confirmingDelete = false;
+  bool _confirmingAction = false;
   final _selectedIds = <String>{};
   String? _openMessageId;
 
@@ -181,15 +181,29 @@ class _MessagePageState extends ConsumerState<MessagePage> with RouteAware {
     });
   }
 
+  void _toggleAllSelection(List<Message> messages) {
+    if (_busy || messages.isEmpty) return;
+    final ids = messages.take(200).map((message) => message.id).toSet();
+    setState(() {
+      if (ids.every(_selectedIds.contains)) {
+        _selectedIds.clear();
+      } else {
+        _selectedIds
+          ..clear()
+          ..addAll(ids);
+      }
+    });
+  }
+
   Future<void> _deleteMessages(
     Iterable<String> messageIds, {
     bool requireConfirmation = true,
   }) async {
-    if (_busy || _confirmingDelete) return;
+    if (_busy || _confirmingAction) return;
     final ids = messageIds.toSet();
     if (ids.isEmpty) return;
     if (requireConfirmation) {
-      _confirmingDelete = true;
+      _confirmingAction = true;
       final confirmed = await showAppDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
@@ -220,7 +234,7 @@ class _MessagePageState extends ConsumerState<MessagePage> with RouteAware {
           ],
         ),
       );
-      _confirmingDelete = false;
+      _confirmingAction = false;
       if (!mounted || confirmed != true) return;
     }
     if (_sync != null) ids.removeWhere(_sync!.unavailable);
@@ -384,6 +398,67 @@ class _MessagePageState extends ConsumerState<MessagePage> with RouteAware {
     }
   }
 
+  Future<void> _markSelectedAsRead() async {
+    if (_busy || _confirmingAction || _selectedIds.isEmpty) return;
+    final ids = _selectedIds.toSet();
+    _confirmingAction = true;
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.dialogBgColor,
+        title: const Text(
+          '標為已讀',
+          style: TextStyle(color: AppColors.primaryTextColor),
+        ),
+        content: Text(
+          '確定要將這 ${ids.length} 則訊息標為已讀嗎？',
+          style: const TextStyle(color: AppColors.primaryTextColor),
+        ),
+        actions: [
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.primaryTextColor,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.infoColor),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('標為已讀'),
+          ),
+        ],
+      ),
+    );
+    _confirmingAction = false;
+    if (!mounted || confirmed != true) return;
+    if (_sync != null) ids.removeWhere(_sync!.unavailable);
+    if (ids.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _openMessageId = null;
+    });
+    final result = _sync != null
+        ? await _sync!.markReadMany(ids)
+        : await ref.read(messageNotifierProvider.notifier).markManyAsRead(ids);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (result.isSuccess) {
+        _selectedIds.clear();
+        _selectionMode = false;
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      AppSnackBar(
+        kind: result.isSuccess
+            ? AppSnackBarKind.success
+            : AppSnackBarKind.error,
+        content: Text(result.isSuccess ? '所選訊息已標為已讀' : '標為已讀失敗，請稍後再試！'),
+      ),
+    );
+  }
+
   Widget _buildLayout({required Widget child}) {
     return PopScope(
       canPop: !_selectionMode && !_busy,
@@ -408,18 +483,7 @@ class _MessagePageState extends ConsumerState<MessagePage> with RouteAware {
               : null,
           subtitle: _sync != null && !_sync!.connected ? '訊息正在重新連線……' : null,
           actions: [
-            if (_selectionMode) ...[
-              IconButton(
-                tooltip: '刪除所選訊息',
-                disabledColor: _selectedIds.isNotEmpty
-                    ? AppColors.primaryTextColor
-                    : null,
-                onPressed: _busy || _selectedIds.isEmpty
-                    ? null
-                    : () => _deleteMessages(_selectedIds.toList()),
-                icon: const Icon(Icons.delete_outline),
-              ),
-            ] else
+            if (!_selectionMode)
               IconButton(
                 tooltip: '編輯訊息',
                 disabledColor: AppColors.primaryTextColor,
@@ -609,45 +673,95 @@ class _MessagePageState extends ConsumerState<MessagePage> with RouteAware {
             ),
             if (_selectionMode)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.only(left: 10, right: 16),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Tooltip(
                       message: allSelected ? '取消所有選取' : '選取已載入訊息（最多 200 則）',
-                      child: TextButton.icon(
-                        onPressed: _busy || messages.isEmpty
-                            ? null
-                            : () {
-                                final ids = messages
-                                    .take(200)
-                                    .map((message) => message.id)
-                                    .toSet();
-                                setState(() {
-                                  if (ids.every(_selectedIds.contains)) {
-                                    _selectedIds.clear();
-                                  } else {
-                                    _selectedIds
-                                      ..clear()
-                                      ..addAll(ids);
-                                  }
-                                });
-                              },
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.primaryTextColor,
-                        ),
-                        icon: Icon(
-                          allSelected ? Icons.deselect : Icons.select_all,
-                        ),
-                        label: Text(allSelected ? '全不選' : '全選'),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Checkbox(
+                            tristate: true,
+                            value: allSelected
+                                ? true
+                                : _selectedIds.isEmpty
+                                ? false
+                                : null,
+                            onChanged: _busy || messages.isEmpty
+                                ? null
+                                : (_) => _toggleAllSelection(messages),
+                            side: const BorderSide(
+                              color: AppColors.secondaryTextColor,
+                            ),
+                            activeColor: AppColors.infoColor,
+                            checkColor: Colors.black,
+                            semanticLabel: allSelected ? '取消全選' : '全選',
+                          ),
+                          TextButton(
+                            onPressed: _busy || messages.isEmpty
+                                ? null
+                                : () => _toggleAllSelection(messages),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.primaryTextColor,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              minimumSize: const Size(0, 48),
+                            ),
+                            child: Text(allSelected ? '取消全選' : '全選'),
+                          ),
+                        ],
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       '已選取${_selectedIds.length}則',
                       style: const TextStyle(
                         color: AppColors.secondaryTextColor,
                       ),
                     ),
+                    const Spacer(),
+                    if (_selectedIds.isNotEmpty)
+                      Container(
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          border: Border.all(color: AppColors.borderColor),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: '標為已讀所選訊息',
+                              style: IconButton.styleFrom(
+                                shape: const RoundedRectangleBorder(),
+                              ),
+                              color: AppColors.infoColor,
+                              onPressed: _busy ? null : _markSelectedAsRead,
+                              icon: const Icon(Icons.mark_email_read_outlined),
+                            ),
+                            Container(
+                              width: 1,
+                              height: 40,
+                              color: AppColors.borderColor,
+                            ),
+                            IconButton(
+                              tooltip: '刪除所選訊息',
+                              style: IconButton.styleFrom(
+                                shape: const RoundedRectangleBorder(),
+                              ),
+                              color: AppColors.dangerButtonColor,
+                              onPressed: _busy
+                                  ? null
+                                  : () =>
+                                        _deleteMessages(_selectedIds.toList()),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),

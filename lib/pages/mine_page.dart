@@ -310,7 +310,7 @@ class _MinePageState extends ConsumerState<MinePage> {
                 ),
                 const SizedBox(width: 12),
                 _buildQuickActionButton(
-                  icon: Icons.list_alt_sharp,
+                  icon: Icons.receipt_long_outlined,
                   label: "訂單記錄",
                   color: AppColors.infoColor,
                   onTap: () => context.push(Routes.orderPage),

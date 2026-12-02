@@ -131,7 +131,10 @@ class SystemNotifier extends _$SystemNotifier {
     }
   }
 
-  Future<Result<bool>> clearFcmToken(String? deviceId) async {
+  Future<Result<bool>> clearFcmToken(String deviceId) async {
+    if (deviceId.trim().isEmpty) {
+      return Result.failure('無法取得裝置識別資料，請重試');
+    }
     final owner = ref.read(accountNotifierProvider).id;
     try {
       final response = await ref
@@ -143,7 +146,7 @@ class SystemNotifier extends _$SystemNotifier {
           );
       final data = response.data;
 
-      if (data['success'] != true) throw Exception("Fail to send fcm token");
+      if (data['success'] != true) throw Exception("Fail to clear fcm token");
 
       if (ref.read(accountNotifierProvider).id != owner) {
         return Result.failure('Account changed');
@@ -221,6 +224,10 @@ class SystemNotifier extends _$SystemNotifier {
 
   void setAccessToken(String accessToken) {
     state = state.copyWith(accessToken: accessToken);
+  }
+
+  void clearSessionCredentials() {
+    state = state.copyWith(clearAccessToken: true, clearFcmToken: true);
   }
 
   void setIsInExplorePage(bool isInExplorePage) {

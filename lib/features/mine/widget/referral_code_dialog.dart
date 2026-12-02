@@ -27,9 +27,7 @@ class _ReferralCodeDialogState extends ConsumerState<ReferralCodeDialog> {
   @override
   void initState() {
     super.initState();
-    _controller.text = '';
-    // No need to call setState in the listener anymore
-    // _controller.addListener(() => setState(() {}));
+    _controller.addListener(() => setState(() {}));
   }
 
   @override
@@ -40,6 +38,8 @@ class _ReferralCodeDialogState extends ConsumerState<ReferralCodeDialog> {
 
   // --- MODIFIED: _submit is now async and handles the API call ---
   Future<void> _submit() async {
+    if (_isLoading || _controller.text.trim().isEmpty) return;
+
     // Clear previous async errors before validating
     setState(() {
       _asyncError = null;
@@ -117,7 +117,7 @@ class _ReferralCodeDialogState extends ConsumerState<ReferralCodeDialog> {
                 ),
                 // --- MODIFIED: Validator is now synchronous ---
                 validator: (value) {
-                  if (value == null || value.isEmpty) {
+                  if (value == null || value.trim().isEmpty) {
                     return "請輸入邀請碼";
                   }
                   // No more async validation here.
@@ -139,8 +139,9 @@ class _ReferralCodeDialogState extends ConsumerState<ReferralCodeDialog> {
               backgroundColor: AppColors.navbarIndicatorColor,
               foregroundColor: AppColors.primaryTextColor,
             ),
-            // --- MODIFIED: Disable button during API call ---
-            onPressed: _isLoading ? null : _submit,
+            onPressed: _isLoading || _controller.text.trim().isEmpty
+                ? null
+                : _submit,
             child: _isLoading
                 // Show a loading indicator
                 ? const SizedBox(

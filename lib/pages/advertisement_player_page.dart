@@ -137,7 +137,7 @@ class _AdvertisementPlayerPageState
             productName: advertisement.productName,
             variants: availableVariants,
           );
-    if (selectedVariant == null) return;
+    if (!mounted || selectedVariant == null) return;
 
     final result = await ref
         .read(cartProvider.notifier)

@@ -1,5 +1,6 @@
 import 'package:flutter_ad_ecommerce/models/api_enums.dart';
 import 'package:flutter_ad_ecommerce/models/product.dart';
+import 'package:flutter_ad_ecommerce/models/refund_window_policy.dart';
 import 'package:flutter_ad_ecommerce/utils/parse_utils.dart';
 
 class VariantAtSale {
@@ -240,7 +241,12 @@ class OrderItem {
   final int? unreservedRefundQuantity;
   final List<RefundItem> refundItems;
 
+  final RefundWindowPolicy refundWindowPolicyAtSale;
+  int? get refundWindowHoursAtSale => refundWindowPolicyAtSale.hours;
+  bool get hasRefundWindowPolicyAtSale => refundWindowPolicyAtSale.isKnown;
+
   const OrderItem({
+    this.refundWindowPolicyAtSale = const RefundWindowPolicy.unknown(),
     required this.id,
     required this.orderId,
     required this.productId,
@@ -273,6 +279,10 @@ class OrderItem {
 
   factory OrderItem.fromApiResponseMap(Map<String, dynamic> map) {
     return OrderItem(
+      refundWindowPolicyAtSale: RefundWindowPolicy.fromMap(
+        map,
+        key: 'refundWindowHoursAtSale',
+      ),
       id: ParseUtils.parseString(map['id']) ?? "",
       orderId: ParseUtils.parseString(map['orderId']) ?? "",
       productId: ParseUtils.parseString(map['productId']) ?? "",
@@ -324,6 +334,7 @@ class OrderItem {
   }
 
   OrderItem copyWith({
+    RefundWindowPolicy? refundWindowPolicyAtSale,
     String? id,
     String? orderId,
     String? productId,
@@ -354,6 +365,8 @@ class OrderItem {
     List<RefundItem>? refundItems,
   }) {
     return OrderItem(
+      refundWindowPolicyAtSale:
+          refundWindowPolicyAtSale ?? this.refundWindowPolicyAtSale,
       id: id ?? this.id,
       orderId: orderId ?? this.orderId,
       productId: productId ?? this.productId,
@@ -448,7 +461,12 @@ class RefundItem {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  final RefundWindowPolicy refundWindowPolicyAtSale;
+  int? get refundWindowHoursAtSale => refundWindowPolicyAtSale.hours;
+  bool get hasRefundWindowPolicyAtSale => refundWindowPolicyAtSale.isKnown;
+
   const RefundItem({
+    this.refundWindowPolicyAtSale = const RefundWindowPolicy.unknown(),
     required this.id,
     required this.orderItemId,
     required this.quantity,
@@ -478,6 +496,10 @@ class RefundItem {
 
   factory RefundItem.fromApiResponseMap(Map<String, dynamic> map) {
     return RefundItem(
+      refundWindowPolicyAtSale: RefundWindowPolicy.fromMap(
+        map,
+        key: 'refundWindowHoursAtSale',
+      ),
       id: ParseUtils.parseString(map['id']) ?? "",
       orderItemId: ParseUtils.parseString(map['orderItemId']) ?? "",
       quantity: ParseUtils.parseInt(map['quantity']) ?? 0,
@@ -535,6 +557,8 @@ class Delivery {
   final String? receiverStoreId;
   final Map<String, dynamic>? cvsStoreInfo;
   final Map<String, dynamic>? metadata;
+  final DateTime? receivedAt;
+  final Map<String, dynamic>? receiptEvidence;
   final List<DeliveryItem> items;
   final List<DeliveryLog> logs;
   final double fee;
@@ -558,6 +582,8 @@ class Delivery {
     this.receiverStoreId,
     this.cvsStoreInfo,
     this.metadata,
+    this.receivedAt,
+    this.receiptEvidence,
     required this.items,
     required this.logs,
     required this.fee,
@@ -585,6 +611,10 @@ class Delivery {
       receiverStoreId: ParseUtils.parseString(map['ReceiverStoreId']),
       cvsStoreInfo: map['cvsStoreInfo'] is Map ? map['cvsStoreInfo'] : null,
       metadata: map['metadata'] is Map ? map['metadata'] : null,
+      receivedAt: ParseUtils.parseDateTime(map['receivedAt']),
+      receiptEvidence: map['receiptEvidence'] is Map
+          ? Map<String, dynamic>.from(map['receiptEvidence'])
+          : null,
       items: map['items'] is List
           ? List.generate(
               map['items'].length,
@@ -616,7 +646,12 @@ class DeliveryItem {
   final VariantAtSale? variantAtSale;
   final String? variantImage;
 
+  final RefundWindowPolicy refundWindowPolicyAtSale;
+  int? get refundWindowHoursAtSale => refundWindowPolicyAtSale.hours;
+  bool get hasRefundWindowPolicyAtSale => refundWindowPolicyAtSale.isKnown;
+
   DeliveryItem({
+    this.refundWindowPolicyAtSale = const RefundWindowPolicy.unknown(),
     required this.id,
     required this.productId,
     required this.productVariantId,
@@ -630,6 +665,10 @@ class DeliveryItem {
 
   factory DeliveryItem.fromApiResponseMap(Map<String, dynamic> map) {
     return DeliveryItem(
+      refundWindowPolicyAtSale: RefundWindowPolicy.fromMap(
+        map,
+        key: 'refundWindowHoursAtSale',
+      ),
       id: ParseUtils.parseString(map['id']) ?? "",
       productId: ParseUtils.parseString(map['productId']) ?? "",
       productVariantId: ParseUtils.parseString(map['productVariantId']) ?? "",

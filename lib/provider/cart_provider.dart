@@ -484,13 +484,16 @@ class Cart extends _$Cart {
       final nextVariant = source.product.variants.firstWhereOrNull(
         (variant) => variant.id == productVariantId,
       );
+      // An unknown target must wait for REST reconciliation, rather than show
+      // the previous variant's price and refund policy under the new ID.
+      if (nextVariant == null) return items;
       return items
           .map(
             (item) => item.id == source.id
                 ? item.copyWith(
                     quantity: quantity,
                     productVariantId: productVariantId,
-                    variant: nextVariant ?? item.variant,
+                    variant: nextVariant,
                   )
                 : item,
           )

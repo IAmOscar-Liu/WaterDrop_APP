@@ -201,15 +201,23 @@ class MessageNotifier extends _$MessageNotifier {
     }
   }
 
-  Future<Result<bool>> markAsRead(String messageId) async {
+  Future<Result<bool>> markAsRead(String messageId) =>
+      markManyAsRead([messageId]);
+
+  Future<Result<bool>> markManyAsRead(Iterable<String> messageIds) async {
     if (state.isProcessing || state.data == null) {
       return Result.failure('processing');
     }
+    final ids = messageIds.toSet();
+    if (ids.isEmpty || ids.length > 200) {
+      return Result.failure('請選取 1 至 200 則訊息');
+    }
+    final previous = state.data!;
     try {
       state = CustomAsyncValue.processing(
         state.data!.copyWith(
           messages: state.data!.messages.map((message) {
-            if (message.id == messageId) {
+            if (ids.contains(message.id)) {
               return message.copyWith(isRead: true);
             }
             return message;
@@ -221,9 +229,7 @@ class MessageNotifier extends _$MessageNotifier {
           .read(dioProvider)
           .post(
             "/api/notification/mark-as-read",
-            data: {
-              "notificationIds": [messageId],
-            },
+            data: {"notificationIds": ids.toList()},
           );
       if (response.data['success'] != true) {
         throw Exception('Request failed');
@@ -239,16 +245,7 @@ class MessageNotifier extends _$MessageNotifier {
       return Result.success(true);
     } catch (e) {
       log('Failed to mark message as read: $e');
-      state = CustomAsyncValue.done(
-        state.data!.copyWith(
-          messages: state.data!.messages.map((message) {
-            if (message.id == messageId) {
-              return message.copyWith(isRead: false);
-            }
-            return message;
-          }).toList(),
-        ),
-      );
+      state = CustomAsyncValue.done(previous);
 
       return Result.failure(
         e is DioException ? getDioExceptionMessage(e) : AppFailure.from(e),

@@ -38,6 +38,12 @@ class _ChatroomListPageState extends ConsumerState<ChatroomListPage>
   String? _openRoomId;
   String? _markingReadId;
 
+  void _viewOrder(String orderId) {
+    if (_markingReadId != null) return;
+    setState(() => _openRoomId = null);
+    context.push(Routes.singleOrderDetails, extra: {'orderId': orderId});
+  }
+
   Future<void> _markRoomRead(String id) async {
     if (_markingReadId != null) return;
     setState(() {
@@ -468,39 +474,75 @@ class _ChatroomListPageState extends ConsumerState<ChatroomListPage>
                           ),
                         );
 
+                        final orderId =
+                            chatRoom.order?.id.trim().isNotEmpty == true
+                            ? chatRoom.order!.id.trim()
+                            : chatRoom.orderId?.trim();
+                        final canViewOrder =
+                            orderId != null &&
+                            orderId.isNotEmpty &&
+                            chatRoom.order?.orderStatus != OrderStatus.expired;
+                        final canMarkRead = (chatRoom.totalUnread ?? 0) > 0;
                         Widget card = SwipeActionPane(
                           open: _openRoomId == chatRoom.id,
                           enabled:
-                              (chatRoom.totalUnread ?? 0) > 0 &&
+                              (canMarkRead || canViewOrder) &&
                               _markingReadId == null,
-                          width: 88,
+                          width:
+                              88.0 *
+                              ((canMarkRead ? 1 : 0) + (canViewOrder ? 1 : 0)),
                           onOpenChanged: (open) => setState(
                             () => _openRoomId = open ? chatRoom.id : null,
                           ),
                           actions: [
-                            Expanded(
-                              child: TextButton(
-                                onPressed: _markingReadId != null
-                                    ? null
-                                    : () => _markRoomRead(chatRoom.id),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: AppColors.infoColor,
-                                  backgroundColor: AppColors.tileColor,
-                                  shape: const RoundedRectangleBorder(),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
+                            if (canMarkRead)
+                              Expanded(
+                                child: TextButton(
+                                  onPressed: _markingReadId != null
+                                      ? null
+                                      : () => _markRoomRead(chatRoom.id),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: AppColors.infoColor,
+                                    backgroundColor: AppColors.tileColor,
+                                    shape: const RoundedRectangleBorder(),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                  ),
+                                  child: const Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(Icons.mark_chat_read_outlined),
+                                      SizedBox(height: 4),
+                                      Text('標為已讀'),
+                                    ],
                                   ),
                                 ),
-                                child: const Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.mark_chat_read_outlined),
-                                    SizedBox(height: 4),
-                                    Text('標為已讀'),
-                                  ],
+                              ),
+                            if (canViewOrder)
+                              Expanded(
+                                child: TextButton(
+                                  onPressed: _markingReadId != null
+                                      ? null
+                                      : () => _viewOrder(orderId),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: AppColors.goldColor,
+                                    backgroundColor: AppColors.tileColor,
+                                    shape: const RoundedRectangleBorder(),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                  ),
+                                  child: const Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(Icons.receipt_long_outlined),
+                                      SizedBox(height: 4),
+                                      Text('查看訂單'),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
                           ],
                           child: chatroomCard,
                         );

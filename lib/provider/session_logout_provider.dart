@@ -25,9 +25,14 @@ final deviceRegistrationProvider = Provider<DeviceRegistration>((ref) {
           .read(systemNotifierProvider.notifier)
           .sendFcmToken(token, deviceId: deviceId);
     },
-    removeToken: () async => ref
-        .read(systemNotifierProvider.notifier)
-        .clearFcmToken(await getDeviceId()),
+    removeToken: () async {
+      final owner = ref.read(accountNotifierProvider).id;
+      final deviceId = await getDeviceId();
+      if (ref.read(accountNotifierProvider).id != owner) {
+        return Result.failure('Account changed');
+      }
+      return ref.read(systemNotifierProvider.notifier).clearFcmToken(deviceId);
+    },
   );
 });
 
@@ -84,6 +89,7 @@ final sessionLogoutProvider = Provider<Future<Result<bool>> Function()>((ref) {
       final result = await registration.unregister();
       if (result.isFailure) return Result.failure('無法解除通知註冊，請檢查網路後重試登出');
       await ref.read(firebaseSignOutProvider)();
+      ref.read(systemNotifierProvider.notifier).clearSessionCredentials();
       ref.read(appBadgeProvider).configureSession(null, foreground: false);
       return Result.success(true);
     } catch (_) {

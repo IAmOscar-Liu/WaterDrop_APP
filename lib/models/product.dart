@@ -2,6 +2,7 @@
 
 import 'package:flutter_ad_ecommerce/models/advertisement.dart';
 import 'package:flutter_ad_ecommerce/models/api_enums.dart';
+import 'package:flutter_ad_ecommerce/models/refund_window_policy.dart';
 import 'package:flutter_ad_ecommerce/utils/parse_utils.dart';
 
 class Category {
@@ -63,6 +64,9 @@ class ProductVariant {
   final Map<String, dynamic>? metadata;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final RefundWindowPolicy refundWindowPolicy;
+  int? get refundWindowHours => refundWindowPolicy.hours;
+  bool get hasRefundWindowPolicy => refundWindowPolicy.isKnown;
 
   const ProductVariant({
     required this.id,
@@ -80,6 +84,7 @@ class ProductVariant {
     this.metadata,
     this.createdAt,
     this.updatedAt,
+    this.refundWindowPolicy = const RefundWindowPolicy.unknown(),
   });
 
   factory ProductVariant.fromApiResponseMap(Map<String, dynamic> map) {
@@ -107,8 +112,28 @@ class ProductVariant {
           : null,
       createdAt: ParseUtils.parseDateTime(map['createdAt']),
       updatedAt: ParseUtils.parseDateTime(map['updatedAt']),
+      refundWindowPolicy: RefundWindowPolicy.fromMap(map),
     );
   }
+
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'productId': productId,
+    'name': name,
+    'sku': sku,
+    'price': price,
+    'images': images,
+    'optionValues': optionValues,
+    'availableStock': availableStock,
+    'status': status.wireValue,
+    'stock': stock,
+    'reserve': reserve,
+    'sortOrder': sortOrder,
+    'metadata': metadata,
+    'createdAt': createdAt?.toIso8601String(),
+    'updatedAt': updatedAt?.toIso8601String(),
+    ...refundWindowPolicy.toMap(),
+  };
 
   bool get isActive => status == ProductStatus.active;
   bool get isAvailable => isActive && availableStock > 0;
@@ -147,6 +172,7 @@ class ProductVariant {
     Map<String, dynamic>? metadata,
     DateTime? createdAt,
     DateTime? updatedAt,
+    RefundWindowPolicy? refundWindowPolicy,
   }) {
     return ProductVariant(
       id: id ?? this.id,
@@ -164,6 +190,7 @@ class ProductVariant {
       metadata: metadata ?? this.metadata,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      refundWindowPolicy: refundWindowPolicy ?? this.refundWindowPolicy,
     );
   }
 }
@@ -194,9 +221,6 @@ class Product {
   final String? variantImage;
   // Embedded products from cart/order APIs may not include this user-specific field.
   final bool? isCollected;
-  final int? refundWindowDays;
-  // Distinguish an older API's missing field from an explicit unlimited policy.
-  final bool hasRefundWindowPolicy;
 
   Product({
     required this.id,
@@ -223,8 +247,6 @@ class Product {
     this.variantName,
     this.variantImage,
     this.isCollected,
-    this.refundWindowDays,
-    this.hasRefundWindowPolicy = false,
   });
 
   // Simple factory for demonstration, could be from JSON in a real app
@@ -285,11 +307,6 @@ class Product {
       isCollected: map['isCollected'] is bool
           ? map['isCollected'] as bool
           : null,
-      refundWindowDays: ParseUtils.parseInt(map['refundWindowDays']),
-      hasRefundWindowPolicy:
-          map.containsKey('refundWindowDays') &&
-          (map['refundWindowDays'] == null ||
-              ParseUtils.parseInt(map['refundWindowDays']) != null),
     );
   }
 
@@ -321,13 +338,11 @@ class Product {
       'update': updatedAt.toString(),
       'metadata': metadata,
       'availableStock': availableStock,
-      'variants': variants.map((variant) => variant.displayName).toList(),
-      'variant': variant?.displayName,
+      'variants': variants.map((variant) => variant.toMap()).toList(),
+      'variant': variant?.toMap(),
       'variantName': variantName,
       'variantImage': variantImage,
       'isCollected': isCollected,
-      if (hasRefundWindowPolicy || refundWindowDays != null)
-        'refundWindowDays': refundWindowDays,
     };
   }
 
@@ -391,8 +406,6 @@ class Product {
       variantName: variantName ?? this.variantName,
       variantImage: variantImage ?? this.variantImage,
       isCollected: isCollected ?? this.isCollected,
-      refundWindowDays: refundWindowDays,
-      hasRefundWindowPolicy: hasRefundWindowPolicy,
     );
   }
 }

@@ -114,8 +114,8 @@ class RefundRequestService {
         if (!uncertain) await prefs.remove(_key(itemId));
         final message = switch (code) {
           'ORDER_NOT_PAID' => '訂單尚未付款，無法申請退貨',
-          'NOT_RECEIVED' => '尚未確認取貨，暫時無法申請退貨',
-          'RECEIPT_TIME_UNKNOWN' => '無法確認取貨時間，請聯絡客服協助',
+          'NOT_RECEIVED' => '尚未確認收貨／交付，暫時無法申請退貨',
+          'RECEIPT_TIME_UNKNOWN' => '無法確認收貨／交付時間，請聯絡客服協助',
           'PAYMENT_TIME_UNKNOWN' => '無法確認付款時間，請聯絡客服協助',
           'REFUND_WINDOW_EXPIRED' => '已超過新申請期限；已受理的退貨申請不受影響',
           'REFUND_REQUEST_CONFLICT' => '申請內容與原申請不一致，請聯絡客服確認，避免重複申請',

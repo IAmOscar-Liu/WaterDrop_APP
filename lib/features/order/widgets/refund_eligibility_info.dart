@@ -25,7 +25,8 @@ class RefundEligibilityInfo extends StatelessWidget {
         : '新申請截止時間：$formattedDeadline';
     final reason = switch (item.refundBlockReason) {
       'ORDER_NOT_PAID' => '訂單尚未付款',
-      'RECEIPT_TIME_UNKNOWN' => '無法確認取貨時間，請聯絡客服協助',
+      'NOT_RECEIVED' => '尚未確認收貨／交付，暫時無法申請退貨',
+      'RECEIPT_TIME_UNKNOWN' => '無法確認收貨／交付時間，請聯絡客服協助',
       'PAYMENT_TIME_UNKNOWN' => '無法確認付款時間，請聯絡客服協助',
       'REFUND_WINDOW_EXPIRED' => '已超過新申請期限，已受理申請不受影響',
       _ => null,

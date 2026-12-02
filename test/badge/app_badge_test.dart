@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_ad_ecommerce/models/app_badge.dart';
 import 'package:flutter_ad_ecommerce/provider/app_badge_provider.dart';
 import 'package:flutter_ad_ecommerce/provider/session_logout_provider.dart';
+import 'package:flutter_ad_ecommerce/provider/system_provider.dart';
 import 'package:flutter_ad_ecommerce/service/app_badge_service.dart';
 import 'package:flutter_ad_ecommerce/service/notification_tap_service.dart';
 import 'package:flutter_ad_ecommerce/utils/events.dart';
@@ -305,8 +306,12 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      container
+          .read(systemNotifierProvider.notifier)
+          .setAccessToken('old-token');
       final result = await container.read(sessionLogoutProvider)();
       expect(result.isFailure, isTrue);
+      expect(container.read(systemNotifierProvider).accessToken, 'old-token');
       expect(signedOut, isFalse);
       expect(registration.signingOut, isFalse);
     },
@@ -317,23 +322,32 @@ void main() {
   ) async {
     final h = Harness();
     final order = <String>[];
+    late ProviderContainer container;
+    final tokensDuringLogout = <String?>[];
     final registration = DeviceRegistration(
       owner: () => 'a',
       registerToken: (_) async => Result.success('token'),
       removeToken: () async {
+        tokensDuringLogout.add(
+          container.read(systemNotifierProvider).accessToken,
+        );
         order.add('remove');
         return Result.success(true);
       },
     );
-    final container = ProviderContainer(
+    container = ProviderContainer(
       overrides: [
         deviceRegistrationProvider.overrideWithValue(registration),
         firebaseSignOutProvider.overrideWithValue(() async {
+          tokensDuringLogout.add(
+            container.read(systemNotifierProvider).accessToken,
+          );
           order.add('signOut');
         }),
         appBadgeProvider.overrideWith((ref) => h.controller),
       ],
     );
+    container.read(systemNotifierProvider.notifier).setAccessToken('old-token');
     h.controller.configureSession('a', foreground: true);
     await h.tick(tester);
     final logout = container.read(sessionLogoutProvider)();
@@ -341,6 +355,8 @@ void main() {
     expect((await logout).isSuccess, isTrue);
     await tester.pump();
     expect(order, ['remove', 'signOut']);
+    expect(tokensDuringLogout, ['old-token', 'old-token']);
+    expect(container.read(systemNotifierProvider).accessToken, isNull);
     expect(h.writes.last, 0);
     expect(h.controller.snapshot, isNull);
     container.dispose();

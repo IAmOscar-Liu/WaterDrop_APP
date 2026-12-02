@@ -56,6 +56,52 @@ void main() {
   });
 
   test(
+    'variant policies remain independent across cached categories and copies',
+    () async {
+      api.handler = (r) async => jsonResponse({
+        'products': [
+          {
+            'id': 'p',
+            'variants': [
+              {'id': 'a', 'refundWindowHours': 0},
+              {'id': 'b', 'refundWindowHours': 36},
+              {'id': 'c', 'refundWindowHours': null},
+              {'id': 'd'},
+            ],
+          },
+        ],
+        'page': 1,
+        'limit': 20,
+        'total': 1,
+        'totalPages': 1,
+      });
+      await load('A');
+      await load('B');
+      notifier.setProductCollected('p', true);
+      await load('A');
+      final product = container
+          .read(productNotifierProvider)
+          .data!
+          .products
+          .single;
+      expect(product.isCollected, isTrue);
+      expect(product.variants.map((v) => v.refundWindowHours), [
+        0,
+        36,
+        null,
+        null,
+      ]);
+      expect(product.variants.map((v) => v.hasRefundWindowPolicy), [
+        true,
+        true,
+        true,
+        false,
+      ]);
+      expect(api.requests, hasLength(2));
+    },
+  );
+
+  test(
     'switching back reuses that category and resumes after its loaded pages',
     () async {
       await load('A');
